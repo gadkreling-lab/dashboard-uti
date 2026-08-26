@@ -1,0 +1,239 @@
+# ARCHITECTURE.md — Plano de arquitetura
+
+Status: **Fase 0 (pré-código)**, para aprovação junto com `MODEL.md`. Descreve a
+arquitetura alvo (para orientar decisões que a Fase 1 já precisa tomar corretamente,
+mesmo implementando só um subconjunto) e o escopo concreto da Fase 1.
+
+## 1. Stack
+
+- **Vite + React + TypeScript**, estrito (`strict: true`, sem `any`).
+- **Vitest** para testes (roda o núcleo de simulação puro em Node, sem DOM).
+- Nenhuma dependência de gráficos pesada (sem D3, sem Recharts) — Canvas 2D nativo.
+- Nenhum framework de estado global pesado (Redux etc.) — necessidade real aqui é
+  pequena: parâmetros (poucas dezenas de números) + buffers de simulação, não um grafo
+  de estado de aplicação complexo.
+
+## 2. Estrutura de diretórios (visão completa; Fase 1 usa um subconjunto)
+
+```
+/src
+  /core                      # PURO — sem import de React/DOM, testável isolado em Node
+    params.ts                # todo parâmetro físico: default/min/max/unit/source
+    units.ts                 # branded types (mmHg, mL, mmHgPerML, ...) + conversões de apresentação
+    chambers.ts               # P(V,t), ESPVR, EDPVR, Klotz (Fase 2+), e(t) double-Hill/seno
+    valves.ts                 # diodo-resistor + inertância
+    circulation.ts            # Windkessel 3-el., compartimento venoso (Fase 2+), pulmonar (Fase 2+)
+    guyton.ts                 # varredura de PVC → curvas de retorno venoso/função cardíaca (Fase 2+)
+    interdependence.ts        # septo/pericárdio/Pth (Fase 3)
+    metrics.ts                # SV, EF, DC, dP/dt, τ, PVA, MVO2, Ea, Ea/Ees...
+    integrator.ts             # RK4 passo fixo + detecção de instabilidade
+    state.ts                  # tipo do vetor de estado + montagem/decomposição
+    presets.ts                # presets clínicos como deltas de params (Fase 4)
+    __tests__/                # Vitest: testes de validação fisiológica (Seção 7 do MODEL.md)
+  /worker
+    simWorker.ts               # laço de simulação: recebe params via postMessage,
+                                # roda integrator em passo fixo, escreve em buffers
+                                # circulares, publica métricas throttled (~5-10 Hz)
+    protocol.ts                # tipos das mensagens worker<->main thread
+  /render
+    canvasPvLoop.ts            # desenho do loop PV (Canvas 2D, requestAnimationFrame)
+    canvasTraces.ts            # traçados de tempo (P aórtica, P VE, fluxo, e(t)...)
+    canvasGuyton.ts            # diagrama de Guyton (Fase 2+)
+    ringBuffer.ts              # buffer circular tipado, tamanho fixo, sem alocação em uso
+  /ui
+    App.tsx
+    PvLoopPanel.tsx             # monta <canvas>, delega desenho a canvasPvLoop, sem estado por frame
+    TracesPanel.tsx
+    MetricsPanel.tsx            # lê métricas throttled (React state normal aqui é OK — 5-10Hz)
+    controls/                   # sliders agrupados por categoria (contratilidade, pré-carga...)
+    useSimWorker.ts              # hook: cria o worker, expõe setParams(), assina métricas throttled
+  main.tsx
+/tests                          # (ou dentro de /core/__tests__, ver Seção 6)
+README.md
+MODEL.md
+ARCHITECTURE.md
+LIMITATIONS.md                  # a partir da Fase 1
+PROMPT.md
+```
+
+**Por que `core` não importa React/DOM:** é o requisito mais importante do documento
+de padrões de código (Seção 9 do `PROMPT.md`) — o solver precisa ser testável em Node
+puro, e precisa poder rodar dentro do Web Worker (que não tem acesso ao DOM/React de
+qualquer forma). Isolar `core` também é o que permite escrever os testes de validação
+fisiológica (Seção 7 do `PROMPT.md`) sem precisar montar componentes React.
+
+## 3. Fluxo de dados
+
+```
+[UI: sliders]
+     │ (usuário arrasta um slider)
+     ▼
+setParams(partial) ──────────► postMessage({type:"params", payload}) ──────► [Worker]
+                                                                                 │
+                                                                    integrator.step()
+                                                                    em loop com dt fixo,
+                                                                    N passos por "tick" de
+                                                                    worker (setInterval/
+                                                                    self-scheduling), grava
+                                                                    em ring buffers locais
+                                                                    ao worker
+                                                                                 │
+                                              a cada tick: copia janela do ring     │
+                                              buffer + métricas para um             │
+                                              ArrayBuffer transferível ──────────────┘
+                                                          │
+                                                          ▼
+                                         postMessage(buffer, [buffer])  (transferable,
+                                                                         zero-copy)
+                                                          │
+                                                          ▼
+                                            [main thread] useSimWorker.onmessage
+                                                          │
+                                    ┌─────────────────────┼───────────────────────┐
+                                    ▼                                             ▼
+                     grava em ring buffer "de exibição"                métricas: setState
+                     (mesma estrutura, no main thread)                 React throttled
+                     — SEM disparar re-render React                    (~5-10 Hz, é OK
+                                                                         re-renderizar aqui)
+                                    │
+                                    ▼
+                    requestAnimationFrame loop (render/) lê o ring
+                    buffer de exibição diretamente (refs, não state)
+                    e desenha no Canvas 2D a cada frame — este loop
+                    NÃO depende de re-render do React
+```
+
+**Ponto central:** existem **dois relógios independentes** — o passo de integração
+(fixo, 0,2–0,5 ms, dentro do worker) e o frame de render (variável, ~16-33 ms, no main
+thread via `requestAnimationFrame`). Eles só se comunicam por buffers, nunca por
+acoplamento direto. Isso é o que permite manter render fluido mesmo se o solver
+atrasar um pouco, e vice-versa.
+
+## 4. Decisão de modelagem D5 — protocolo de comunicação com o Worker
+
+Trade-off explícito (o prompt pede isso quando há mais de uma opção defensável):
+
+| Opção | Vantagem | Desvantagem |
+|---|---|---|
+| **`SharedArrayBuffer`** + `Atomics`, worker e main thread leem/escrevem o mesmo buffer sem cópia | Latência mínima teórica, sem overhead de `postMessage` | Exige cabeçalhos `Cross-Origin-Opener-Policy`/`Cross-Origin-Embedder-Policy` no servidor que serve a página — nem todo host estático simples (ex. GitHub Pages sem configuração extra) envia esses headers por padrão; quebra silenciosamente em produção se o deploy não for pensado para isso desde o início |
+| **`postMessage` com `ArrayBuffer` transferível** (transferable objects), sem `SharedArrayBuffer` | Funciona em qualquer host estático sem configuração especial de headers; ainda é zero-copy (transferência de ownership, não clonagem) | Não é *verdadeiramente* compartilhado — cada mensagem transfere um snapshot; para nossa taxa de atualização (throttled ~5-10 Hz para métricas, buffer de traçado em batch por tick) isso é perfeitamente suficiente, e a re-alocação de um novo `ArrayBuffer` do lado do worker a cada tick usa um pool pré-alocado para não violar a regra de "sem alocação no loop quente" |
+
+**Decisão:** `postMessage` com transferable `ArrayBuffer` e um pequeno pool de buffers
+reciclados no worker (double-buffering: enquanto um buffer está "em trânsito"
+transferido para o main thread, o worker escreve no outro; quando o main thread
+termina de consumir, devolve a posse via outro `postMessage` transferindo de volta —
+ou, mais simples e suficiente na nossa taxa de throttling, o worker simplesmente
+aloca de um pool de 2-3 buffers de tamanho fixo pré-alocados na inicialização e
+os reutiliza em rotação). Evita a fragilidade de deploy do `SharedArrayBuffer` sem
+abrir mão do requisito de "sem alocação no loop de integração" (a alocação do pool
+acontece uma vez, na inicialização do worker, não a cada passo/tick).
+
+## 5. Buffers circulares
+
+`RingBuffer<T>` genérico tipado (Float32Array por canal — tempo, P_VE, P_ao, V_VE,
+fluxo aórtico, e(t)...), tamanho fixo calculado para cobrir a janela de tempo que a UI
+precisa mostrar (ex. últimos ~3-4 ciclos cardíacos ao FC mínimo suportado, para os
+traçados de tempo) mais o necessário para desenhar 1-2 loops PV completos (loop atual +
+loop "fantasma" anterior, guardado como snapshot separado no momento da mudança de
+parâmetro, não recalculado do ring buffer geral). Escrita é sempre por índice
+circular (`idx = (idx+1) % capacity`), nunca `push`/`shift` (que realocariam).
+
+## 6. Testes
+
+- `core/__tests__/*.test.ts`, Vitest, rodando em Node (sem jsdom necessário para o
+  núcleo). `npm test` roda tudo.
+- Cada teste de validação fisiológica da Seção 7 do `PROMPT.md` vira um `describe`
+  block referenciando explicitamente qual requisito do prompt está validando (para
+  rastreabilidade), com o `MODEL.md` como fonte da verdade sobre o que "correto"
+  significa numericamente.
+- Testes de performance (fps, tempo médio por passo do solver) são medidos e
+  reportados via um contador simples embutido na UI (não como assertion de CI — CPU de
+  CI não reflete o MacBook Air alvo), mas o *código de instrumentação* (contador de
+  fps, tempo médio/passo) é parte do escopo de código, não só um "nice to have"
+  manual — é como reportamos a meta de desempenho da Seção 3 do prompt de forma
+  verificável, não anedótica.
+
+## 7. Escopo concreto da Fase 1
+
+Implementa exatamente o que `PROMPT.md` pede na linha da Fase 1, nem mais nem menos:
+
+**Modelo físico ativo:**
+- VE isolado com TVE completo (ESPVR linear + flag não-linear, EDPVR exponencial,
+  `e(t)` double-Hill + seno elevado seletável).
+- Válvula aórtica e válvula mitral (diodo-resistivo; mitral precisa existir para
+  fechar o ciclo de enchimento do VE, mesmo que ainda não haja AE — enchimento vem do
+  reservatório venoso simplificado da Seção 3.1 do `MODEL.md`).
+- Windkessel sistêmico de 3 elementos (`Zc`, `Ca`, `Rp`) + reservatório venoso
+  simplificado de fechamento local (`Cv_simplificado`, Seção 3.1 do `MODEL.md`).
+- RK4 passo fixo, detecção de instabilidade (NaN/volume negativo/deriva).
+
+**Não entra ainda (fica documentado no MODEL.md, ativado em fases seguintes):** AE,
+AD, VD, circulação pulmonar, volume estressado/não-estressado explícito por
+compartimento, diagrama de Guyton, interdependência ventricular, pericárdio, Pth,
+lesões valvares, presets clínicos, PVA/MVO2 completos (SW isolado do VE pode já ser
+calculado, já que só depende do loop do VE).
+
+**UI da Fase 1:**
+- Painel do loop PV do VE (com ESPVR e EDPVR sobrepostas — já vale desenhar, é barato
+  e ajuda a validar visualmente desde já; `Ea` fica para a Fase 3 conforme o prompt).
+- Traçado de tempo mínimo: `P_VE(t)`, `P_ao(t)` (o restante dos traçados da Seção 6 do
+  prompt depende de câmaras que só existem a partir da Fase 2).
+- Sliders: `Ees_VE`, EDPVR (`P0_VE`, `λ_VE`), `Rp`, `Ca`, FC.
+- Contador de fps e tempo médio por passo do solver, visível.
+- Disclaimer educacional fixo na UI.
+- Sem presets, sem exportação PNG/CSV ainda (Fases 4/5).
+
+**Testes da Fase 1** (subconjunto da Seção 7 do prompt que já é testável com VE
+isolado):
+- Conservação de volume no circuito local (VE + Windkessel + reservatório): deriva
+  < 0,1 mL em 200 batimentos.
+- ↑`Rp` isolado → ↑pressão tele-sistólica, ↓SV, loop mais alto e estreito.
+- ↑`Ees` isolado → loop mais alto e estreito, com ↑SV e ↓ESV.
+- Bolus de volume (adicionar volume ao reservatório venoso simplificado) → ↑EDV e
+  ↑SV, com achatamento progressivo em EDPVR mais rígida (`λ_VE` alto).
+- ↑FC isolado → ↓tempo de enchimento, ↓SV, DC subindo menos que proporcionalmente.
+- Detecção de instabilidade: teste que força `R_forward→0` extremo e verifica que o
+  sistema ou permanece estável (piso mínimo aplicado) ou reporta o erro estruturado —
+  nunca produz NaN silencioso.
+- Teste de "steady-state normal": com os defaults calibrados, PAS/PAD/PAM, EDV, ESV,
+  SV, EF, DC caem nas faixas fisiológicas normais de referência citadas no `MODEL.md`
+  Seção 7.1.
+- Teste de performance instrumentado (não é assertion dura de CI, mas roda e reporta):
+  tempo médio por passo do solver.
+
+Os demais testes da Seção 7 do prompt (SV VE=VD, insuficiências valvares, tamponamento,
+Pth/PEEP, MSFP) precisam de estruturas que só existem a partir da Fase 2/3/4 e ficam
+documentados no `MODEL.md` para quando chegar a hora.
+
+## 8. Riscos e mitigação (desempenho no MacBook Air i5 dual-core)
+
+- **Risco:** RK4 a 0,2 ms de passo com 2 ciclos/s exige ~1,7M-4,2M passos/s conforme o
+  `dt` escolhido dentro da faixa 0,2-0,5ms — número de operações por passo é pequeno
+  (poucas dezenas de flops para o subsistema da Fase 1), mas overhead de função em JS
+  pode dominar se o código não for cuidadoso (closures, objetos alocados por passo).
+  **Mitigação:** escrever o laço quente do integrator sobre arrays planos
+  (`Float64Array` para o estado), evitar objetos intermediários por passo, e escolher
+  o `dt` efetivo dentro da faixa permitida (0,2–0,5 ms) com base na medição real na
+  Fase 1, documentando a escolha final.
+- **Risco:** `postMessage` do worker para o main thread em alta frequência pode virar
+  gargalo se disparado a cada passo de integração. **Mitigação:** desacoplar
+  explicitamente — o worker só publica para o main thread em ticks throttled (a cada
+  N passos de integração, correspondendo a ~5-10 Hz para métricas e a uma taxa maior
+  mas ainda batched para os dados de traçado/loop, nunca por passo individual).
+- **Risco:** GC pauses por alocação incidental em qualquer lugar do caminho quente
+  (worker ou render). **Mitigação:** pool de buffers pré-alocados (Seção 4), ring
+  buffers de tamanho fixo (Seção 5), revisão de código explícita nesse ponto antes de
+  considerar a Fase 1 concluída — vou medir e reportar isso nos resultados de fim de
+  fase, não apenas afirmar que está ok.
+
+## 9. O que peço para aprovar antes de escrever código
+
+1. `MODEL.md` — em particular a **decisão D1** (fator de conversão ×1333, corrigindo o
+   ×80 do prompt original) e a lista de constantes que ficam explicitamente marcadas
+   como "a confirmar/calibrar" em vez de fixadas agora (Klotz, MVO2, `Rp`/volume não
+   estressado exatos).
+2. Este plano de arquitetura, em particular a **decisão D5** (protocolo de worker via
+   `postMessage`/transferable em vez de `SharedArrayBuffer`) e o escopo exato da
+   Fase 1 listado na Seção 7 acima.
+
+Assim que aprovado, começo a Fase 1 (código) exatamente dentro desse escopo.
