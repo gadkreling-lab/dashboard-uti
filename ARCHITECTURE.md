@@ -195,6 +195,15 @@ isolado):
 - Detecção de instabilidade: teste que força `R_forward→0` extremo e verifica que o
   sistema ou permanece estável (piso mínimo aplicado) ou reporta o erro estruturado —
   nunca produz NaN silencioso.
+- **Validação analítica do acoplamento V-A (novo, adicionado após leitura de
+  Sunagawa, Maughan, Burkhoff, Sagawa 1983 — ver `MODEL.md` Seção 4.1):** para um
+  conjunto de parâmetros fixos (`Ees`, `V0`, `Zc`, `Rp`, `Ca`, FC), calcular `Ea`
+  pela fórmula fechada `Ea=(Zc+Rp)/[ts+τ(1−exp(−td/τ))]` e `SV` pela fórmula de
+  acoplamento `SV=(V_ED−V0)/(1+Ea/Ees)`, e comparar com o `SV` medido no loop
+  convergido do solver RK4 em regime estável. Este é o caso analítico mais forte da
+  suíte da Fase 1 porque valida **magnitude**, não só direção — os testes
+  qualitativos abaixo (↑Rp, ↑Ees) continuam valendo como checagem independente de
+  direção do efeito.
 - Teste de "steady-state normal": com os defaults calibrados, PAS/PAD/PAM, EDV, ESV,
   SV, EF, DC caem nas faixas fisiológicas normais de referência citadas no `MODEL.md`
   Seção 7.1.

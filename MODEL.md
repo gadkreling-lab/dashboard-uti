@@ -17,10 +17,16 @@ documento é o que será convertido em `core/*.ts` a partir da Fase 1.
 - Unidades canônicas internas (todo o `core`): pressão em **mmHg**, volume em **mL**,
   tempo em **s**, fluxo em **mL/s**, elastância em **mmHg/mL**, complacência em
   **mL/mmHg**, resistência em **mmHg·s/mL**.
-- Conversões só existem na camada de apresentação:
-  `dyn·s·cm⁻⁵ = mmHg·s/mL × 1333` (usarei **1333**, não 80 — ver nota de decisão D1
-  abaixo, é um ponto onde o prompt original tem um fator que precisa de correção).
-  Unidade Wood (**UW = mmHg·min/L**) = `mmHg·s/mL × (60/1000) = mmHg·s/mL × 0,06`.
+- Conversões só existem na camada de apresentação. **Duas constantes diferentes,
+  para duas convenções de unidade diferentes — ver decisão D1 revisada abaixo:**
+  - Resistência na unidade canônica interna (`mmHg·s/mL`) → `dyn·s·cm⁻⁵`:
+    fator **×1333**.
+  - Resistência calculada do jeito clínico usual, direto de `ΔP[mmHg]/DC[L/min]`
+    (que **não** é `mmHg·s/mL`, é `mmHg·min/L` = Unidade Wood) → `dyn·s·cm⁻⁵`:
+    fator **×80**.
+  - Unidade Wood (**UW = mmHg·min/L**) = `mmHg·s/mL × (60/1000) = mmHg·s/mL × 0,06`;
+    equivalentemente, `1 mmHg·s/mL = 16,667 UW`. Os dois fatores acima são
+    consistentes entre si: `16,667 UW × 80 = 1333`.
 - Índices de câmara: VE, VD, AE, AD. Índices de compartimento vascular: `ao` (aorta/
   arterial sistêmico), `sv` (venoso sistêmico), `pa` (arterial pulmonar), `pv` (venoso
   pulmonar).
@@ -78,8 +84,44 @@ Decisão: **linear por default, não-linear atrás de flag**, exatamente como pe
 A curvatura, quando ligada, usa o termo quadrático acima (forma mais simples e estável
 de introduzir concavidade sem reintroduzir uma dependência forte de novos parâmetros).
 
-**Fonte:** revisão de Ees clínico — Kass DA, Beyar R, et al. Circulation. 1987 (single
-beat Ees); Deranged Physiology — "Ventricular pressure-volume loop" e "Ees" (Yartsev).
+**Confirmação direta na fonte primária (Sagawa 1978, Circ Res 43:677-687 — lido
+integralmente):** a forma `P_ES = E_es(V_ES − V_d)` é a Eq. 1 do artigo, e o autor é
+explícito que a linearidade é uma **aproximação quase-linear** (não exata) validada
+empiricamente em ventrículo canino contra dados isovolumétricos e ejetantes
+combinados (Fig. 3 do artigo). Dois pontos que o artigo levanta e que valem registrar
+aqui:
+- `V_d` (nosso `V0`) **não é rigorosamente constante durante a sístole** — os autores
+  mostram (Fig. 5, família de isócronas `E(t)=P(t)/[V(t)−V_d(t)]`) que `V_d(t)` varia
+  nos primeiros ~80 ms de sístole e só depois se torna aproximadamente
+  tempo-invariante; por simplicidade, o próprio Sagawa recomenda tratar `V_d` como
+  constante igual ao valor tele-sistólico ao longo de todo o ciclo — é exatamente a
+  simplificação que este modelo já adota, agora citada explicitamente como tal (não
+  como uma aproximação nossa não-documentada, mas como a mesma simplificação
+  historicamente aceita na literatura).
+- `Ees` **escala com o tamanho do coração** — o artigo estima que, para pressões
+  sistólicas comparáveis, o `Ees` humano deveria ser ~1/2 a 1/3 do `Ees` canino
+  medido (cães de ~20 kg), porque o volume tele-sistólico humano é proporcionalmente
+  maior. Ees canino controle nesse estudo: `3,86 ± 0,55 mmHg/mL` (chegando a
+  `5,18–5,95 mmHg/mL` com inotrópicos); a escala apontada pelo próprio Sagawa
+  posiciona o `Ees` humano basal em torno de **~1,3–2,0 mmHg/mL**, o que **confirma
+  diretamente o nosso default de `Ees_VE = 2,0 mmHg/mL`** (Seção 7.1) em vez de ser
+  apenas uma estimativa indireta de revisões clínicas. `V_d` canino nesses estudos:
+  5–8 mL (num coração ~4x menor que o humano) — consistente com o nosso default
+  `V0_VE = 10 mL`, na mesma ordem de grandeza depois de escalar por tamanho.
+- Faixa de controle neuro-humoral sobre `Ees`: reflexo barorreceptor isolado
+  ~±20% para ±50 mmHg de pressão no receptor; toda a faixa de controle nervoso
+  descrita cobre um fator ~3,5×. Isquemia cerebral grave (ventrículo denervado)
+  pode elevar `Ees` a até 350% do controle. Esses números sustentam a faixa ampla
+  que já tínhamos adotado (`Ees_VE` 0,3–5,0 mmHg/mL) sem precisar alargá-la.
+- Ressalva do próprio autor sobre uso clínico de `Ees`, relevante para
+  `LIMITATIONS.md`: os dois maiores obstáculos práticos são estimar `V_d` num
+  paciente individual e normalizar `Emax` por tamanho corporal para comparar entre
+  pacientes — nenhum dos dois é resolvido "de graça" pelo formalismo matemático.
+
+**Fonte:** Sagawa K. "The ventricular pressure-volume diagram revisited." Circ Res.
+1978;43(5):677-687 (lido integralmente — ver acima); Kass DA, Beyar R, et al.
+Circulation. 1987 (single beat Ees clínico); Deranged Physiology — "Ventricular
+pressure-volume loop" e "Ees" (Yartsev).
 
 ### 1.3 EDPVR — relação diastólica final
 
@@ -246,7 +288,8 @@ elementos do de 2 elementos e que gera o salto inicial (upstroke rápido) da pre
 aórtica no início da ejeção, distinto da resistência periférica `Rp` que governa o
 runoff diastólico.
 
-Circuito equivalente:
+Circuito equivalente (topologia confirmada contra a Fig. 3A de Sunagawa et al. 1983,
+lida na fonte primária — nosso `Zc` é o `Rc` do artigo, mesma grandeza):
 ```
 VE ejeta → [válvula aórtica + L] → nó com Zc em série → capacitor Ca (para "terra"
 de referência de pressão) → resistor Rp → retorno venoso
@@ -350,17 +393,68 @@ Ea = Pes / SV
 liga o ponto tele-sistólico do loop PV ao ponto `(EDV, 0)` no eixo de volume — é assim
 que será desenhada sobreposta ao loop PV.
 
+**Derivação completa a partir do Windkessel de 3 elementos (confirmado lendo
+Sunagawa, Maughan, Burkhoff, Sagawa. Am J Physiol. 1983;245:H773-H780 na íntegra):**
+`Ea` não é uma propriedade puramente arterial — ela mistura a impedância arterial
+com a **partição do ciclo cardíaco entre sístole e diástole**, isto é, depende também
+da FC. Os autores derivam (seções 3–4 do artigo, nossas Eq. 8–9 originais do artigo):
+```
+Ea = (Zc + Rp) / [ ts + τ·(1 − exp(−td/τ)) ]
+```
+onde `ts` = tempo de ejeção, `td` = intervalo diastólico (`td = T − ts`), e
+`τ = Rp·Ca` (constante de tempo do decaimento diastólico da pressão arterial). Esta é
+a forma **analítica/mecanicista** de `Ea`; `Ea = Pes/SV` (nossa definição operacional
+acima) é a forma **empírica/gráfica**, algebricamente equivalente quando `Pes` é
+aproximada pela pressão de fim de ejeção. Vamos implementar a forma empírica
+(`Pes/SV`, direta do loop simulado) como o valor primário reportado na UI — é a que
+generaliza sem alteração para os regimes com inertância e válvula não-ideal das fases
+seguintes — mas documentamos a forma analítica aqui porque ela é o que torna `Ea`
+**explicável** na UI (por que taquicardia isolada, sem mudar `Zc/Rp/Ca`, já desloca
+`Ea`) e porque é a base do caso de validação analítico abaixo.
+
+**Caso de validação analítica (fechado, sem precisar rodar o solver até
+convergência) — a usar como teste automatizado da Fase 1:** o mesmo artigo deriva e
+valida experimentalmente (8 ventrículos caninos isolados, `r = 0,985 ± 0,004`,
+inclinação `1,00 ± 0,04`) a fórmula fechada do volume sistólico de acoplamento:
+```
+SV = (V_ED − V0) / (1 + Ea/Ees)
+```
+Isso nos dá exatamente o "caso analítico simples" que a Seção 6 do `MODEL.md`
+(métricas/PVA) e a Seção 7 do `ARCHITECTURE.md` ainda deixavam como pendência: para
+um conjunto fixo de parâmetros de VE (`Ees`, `V0`) e de Windkessel (`Zc, Rp, Ca`) e
+FC, calculamos `Ea` pela fórmula acima, `SV` pela fórmula de acoplamento, e
+comparamos com o `SV` medido no loop convergido do solver RK4 — tolerância a definir
+empiricamente na Fase 1 (esperado poucos % de erro, já que a fórmula analítica usa a
+aproximação retangular da área sistólica descrita no próprio artigo, não é exata
+ponto-a-ponto). Isso vira um teste automatizado adicional na suíte da Fase 1, mais
+forte que os testes qualitativos ("↑Rp → ↓SV") porque valida a **magnitude**, não só
+a direção do efeito.
+
+**Valores de referência caninos do mesmo estudo** (controle, para conferência de
+ordem de grandeza — não usados como default humano): `Ees = 5,4 ± 1,0 mmHg/mL`,
+`V0 = 8,2 ± 2,3 mL`, `ts = 160 ± 12 ms`, `Zc = 0,2 mmHg·s/mL`, `Rp = 3,0 mmHg·s/mL`,
+`Ca = 0,4 mL/mmHg`. Razão `Zc/Rp ≈ 0,067` nesse estudo — nosso default
+`Zc/Rp = 0,06/1,0 = 0,06` (Seção 7.1) fica muito próximo dessa razão observada,
+reforçando que a proporção relativa entre `Zc` e `Rp` (mesmo em escala humana
+diferente da canina) está bem calibrada.
+
 `razão de acoplamento = Ea/Ees` — ótimo de eficiência energética classicamente descrito
 perto de `Ea/Ees ≈ 1` (eficiência mecânica máxima), enquanto o débito máximo (não a
 eficiência) ocorre em `Ea/Ees` um pouco menor (~0,5–1,0 conforme a fonte). Isso será
 um dos pontos onde a UI vai mostrar explicitamente o trade-off eficiência-vs-débito,
-não apenas um número.
+não apenas um número. (Ver também Walley KR. "Left ventricular function: time-varying
+elastance and left ventricular aortic coupling." Crit Care. 2016;20:270 — revisão que
+sintetiza exatamente esse ponto, lida na íntegra nas primeiras páginas: eficiência
+energética máxima exige `Ea` casado com `Ees`; sem esse casamento, mais energia é
+gasta sem gerar trabalho mecânico útil.)
 
-**Fonte:** Sunagawa K, Maughan WL, Sagawa K. "Optimal arterial resistance for the
-maximal stroke work studies in isolated canine left ventricle." Circ Res. 1985;
-revisão em Burkhoff D, Sagawa K. "Ventricular efficiency predicted by an analytical
-model." Am J Physiol. 1986 — e a extensão pedagógica em Deranged Physiology,
-"Ventriculo-arterial coupling".
+**Fonte:** Sunagawa K, Maughan WL, Burkhoff D, Sagawa K. "Left ventricular
+interaction with arterial load studied in isolated canine ventricle." Am J Physiol.
+1983;245:H773-H780 (lido integralmente); Sunagawa K, Maughan WL, Sagawa K. "Optimal
+arterial resistance for the maximal stroke work studies in isolated canine left
+ventricle." Circ Res. 1985; Burkhoff D, Sagawa K. "Ventricular efficiency predicted
+by an analytical model." Am J Physiol. 1986; Walley KR. Crit Care. 2016;20:270; e a
+extensão pedagógica em Deranged Physiology, "Ventriculo-arterial coupling".
 
 ### 4.2 Interdependência ventricular (modelo de três paredes)
 
@@ -480,29 +574,94 @@ explicação.
 | Ees, Ea, Ea/Ees | ver Seções 1.2 e 4.1 |
 | SW (trabalho sistólico) | área do loop PV fechado = `∮ P dV` |
 | PVA | `SW + PE`, `PE` = energia potencial = área do triângulo entre a reta ESPVR, a EDPVR e a vertical no ponto tele-sistólico (região abaixo da ESPVR e acima da EDPVR, à esquerda do ponto tele-sistólico) |
-| MVO2 | `a·PVA + b + basal`, forma linear de Suga — ver nota abaixo |
+| MVO2 | `a·PVA + b` (2 parâmetros, forma primária estabelecida por regressão — Suga/Hayashi/Shirahata 1981); decomposição opcional de `b` em termo basal + termo dependente de contratilidade fica atrás de flag pedagógica — ver nota abaixo |
 | Eficiência mecânica | `SW / PVA` |
 
 **PVA — método de cálculo:** área do polígono fechado do loop (via fórmula do
 "shoelace"/Gauss sobre os pontos amostrados do ciclo) para SW, mais a área do triângulo
 `(V0_ESPVR-ish, 0) — (EDV, Ped(EDV)) — (ESV, Pes(ESV))` para PE, calculada
 analiticamente a partir das retas/curvas ESPVR e EDPVR, não por integração numérica
-separada (evita erro de dupla discretização). **Validação planejada:** caso analítico
-fechado com ESPVR e EDPVR linearizadas e `e(t)` triangular simples, onde a área total
-pode ser calculada à mão — teste de regressão comparando solver vs. fórmula fechada
-(tolerância definida nos testes da Fase 1/4).
+separada (evita erro de dupla discretização). **Validação:** dois casos analíticos
+independentes, não um só — (1) caso geométrico interno, com ESPVR e EDPVR
+linearizadas e `e(t)` triangular simples, onde a área total pode ser calculada à mão
+(regressão solver vs. fórmula fechada); (2) caso fisiológico externo — a fórmula de
+acoplamento `SV=(V_ED−V0)/(1+Ea/Ees)` de Sunagawa et al. 1983 (Seção 4.1), que
+valida não o cálculo de área em si mas a magnitude do `SV` que alimenta EDV/ESV e,
+por consequência, PVA. Os dois entram na suíte de testes da Fase 1/4 (ver
+`ARCHITECTURE.md` Seção 7).
 
-**MVO2 — nota de honestidade sobre as constantes:** a forma linear
-`MVO2 = a·PVA + b·(componente PVA-independente) + MVO2_basal` é bem estabelecida
-qualitativamente (Suga H. "Total mechanical energy of a ventricle model and cardiac
-oxygen consumption." Am J Physiol. 1979;236:H498-H505), mas os valores numéricos de
-`a`, `b` publicados são de **preparação canina isolada** e não se transferem
-diretamente para humanos em mL O2 absolutos. Vou expor `a`, `b`, `MVO2_basal` como
-parâmetros **explicitamente rotulados como "calibração didática, não quantitativa"**
-em `params.ts`, com a fonte citada, em vez de apresentar um número absoluto de
-consumo de O2 como se fosse validado — o valor pedagógico está na **forma da relação**
-(quanto de MVO2 é "gasto" em trabalho externo vs. em tensão/PVA-independente vs.
-metabolismo basal), não no valor absoluto em mL O2/min.
+**MVO2 — atualizado após leitura integral de Suga, Hayashi, Shirahata. "Ventricular
+systolic pressure-volume area as predictor of cardiac oxygen consumption." Am J
+Physiol. 1981;240:H39-H44** (o artigo que efetivamente estabelece a regressão
+Vo2-PVA — Suga 1979 acima é sobre um tópico relacionado mas diferente, ver nota de
+correção de referência ao final desta seção):
+
+```
+MVO2 (mL O2/batimento) = a · PVA (mmHg·mL/batimento) + b
+```
+
+**Constantes medidas (canino, 10 corações, dados isovolumétricos + ejetantes
+agrupados — Tabela 1 do artigo):** `a = 1,64 × 10⁻⁵ (±0,15 ×10⁻⁵ SE) mL O2/(mmHg·mL)`,
+`b = 0,015 (±0,002 SE) mL O2/batimento`. Correlação `r² ≈ 0,92` (92% da variância de
+MVO2 explicada linearmente por PVA). Num grupo maior (13 corações, 15-22 kg), a média
+foi `a = 1,53 × 10⁻⁵` — não estatisticamente diferente.
+
+**Duas correções importantes em relação à minha nota anterior (que era mais cautelosa
+do que precisava, mas também simplificava demais em outro ponto):**
+
+1. **A forma robustamente estabelecida por regressão é de 2 parâmetros
+   (`a·PVA + b`), não 3.** O prompt original pede
+   `MVO2 = a·PVA + b·(componente PVA-independente) + basal` (3 termos, separando
+   explicitamente um termo "PVA-independente mas dependente de contratilidade" do
+   metabolismo basal puro). O próprio Suga 1981 **testou** essa hipótese — se o
+   intercepto `b` correlacionaria com `Ees` (contratilidade) — e **não encontrou
+   correlação estatisticamente significativa** entre o intercepto de Vo2 e `Ees`,
+   nem entre o intercepto e o peso do VE, nos dados principais do estudo. Há uma
+   observação não-publicada citada no artigo (epinefrina quase dobrando `Ees`
+   causou um pequeno deslocamamento do intercepto, ~0,01 mL O2/batimento) que os
+   próprios autores tratam como preliminar, não como achado estabelecido. **Decisão:**
+   vou implementar a forma de 2 parâmetros como a relação primária e cientificamente
+   apoiada (`a·PVA + b`), e expor a decomposição de 3 termos do prompt como uma
+   **opção pedagógica avançada, atrás de flag**, deixando claro na UI que a
+   separação `b_basal` vs. `b_contratilidade-dependente` é uma elaboração didática
+   sem suporte direto de regressão neste conjunto de dados — não vou apresentar como
+   se fosse tão validada quanto o termo `a·PVA`.
+2. **As constantes numéricas agora têm uma fonte primária citável diretamente**
+   (antes eu tinha decidido não fixar nenhum número por falta de confiança de
+   memória). `a = 1,64×10⁻⁵ mL O2/(mmHg·mL)` e `b = 0,015 mL O2/batimento` são os
+   defaults de `params.ts`, **explicitamente rotulados como "canino, VE isolado
+   ~64 g, não normalizado por massa/BSA humana"** — o valor absoluto de MVO2 em mL
+   O2/min que a UI mostra deve ser lido como ilustrativo da relação, não como medida
+   quantitativa de um paciente. Eficiência mecânica de referência do mesmo estudo:
+   eficiência Vo2→PVA cresce de 0 a ~30% conforme PVA vai de 0 a ~3000 mmHg·mL/batimento
+   (a reta de regressão corre paralela à linha de isoeficiência de 40%, sem nunca
+   alcançá-la); eficiência mecânica convencional (trabalho externo/Vo2) é da ordem de
+   **~⅔ da eficiência Vo2→PVA** (porque, num batimento ejetante típico, o trabalho
+   externo é ~⅔ do PVA total) — dá uma eficiência mecânica de referência de **~20%**
+   em batimento ejetante ordinário, valor citado como comparável a outros mamíferos.
+- Conversão de energia confirmada na fonte: `1 mmHg·mL = 1,333×10⁻⁴ J` — vai para
+  `units.ts` junto das conversões de resistência.
+
+**Nota sobre a fragilidade do PVA como "toda a energia contrátil":** Suga 1979 (Am J
+Physiol. 1979;236:H494-H497, lido integralmente) mostra que a energia potencial do
+PVA **não é 100% conversível em trabalho externo** mesmo em condições ideais — no
+máximo ~70% (68±5% no estudo, com velocidade de esvaziamento diastólico ótima
+~55 mL/s), o restante fica preso por elasticidade em série/viscoelasticidade da
+parede. Isso não muda a fórmula `PVA = SW + PE` (que é uma definição geométrica de
+área, não uma afirmação sobre conversibilidade), mas é uma ressalva física importante
+sobre o que "PE" representa — vai para `LIMITATIONS.md`: o modelo assume implicitamente
+que toda a "energia potencial" geométrica do triângulo ESPVR-EDPVR é energia contrátil
+disponível, quando fisiologicamente uma fração dela nunca é extraída como trabalho
+mesmo sob condições experimentais ótimas.
+
+**Nota de correção de referência:** minha citação original desta seção apontava só
+Suga 1979 (Am J Physiol 236:H498-H505) para a relação MVO2-PVA. Esse artigo (que li na
+íntegra agora, é outro dentro do mesmo número da revista, H494-H497, sobre trabalho
+mecânico externo a partir do relaxamento ventricular) **não é** o artigo que estabelece
+a regressão Vo2-PVA — é o Suga, Hayashi, Shirahata 1981 acima. Mantenho ambos como
+referências (são fisiologicamente complementares — um define PVA/energia potencial, o
+outro correlaciona PVA com Vo2), mas a citação principal para as **constantes
+numéricas de MVO2** passa a ser corretamente o artigo de 1981.
 
 ---
 
@@ -560,17 +719,38 @@ aqui como se já estivessem validados.
 | L (inertância aórtica) | 0,0005–0,001 | 0,0001–0,005 | mmHg·s²/mL | Faixa usada em modelos lumped-parameter para reproduzir dP/dt e formato de onda de fluxo realistas |
 | P0p / λp (pericárdio) | 0,2 / 0,02 | — | mmHg / 1/mL | Análogo ao EDPVR, aplicado ao volume cardíaco total |
 | Pth basal | 0 | −10–+30 | mmHg | 0 = referência atmosférica; negativo = inspiração espontânea; positivo = PEEP |
+| MVO2: coeficiente `a` | 1,64×10⁻⁵ | 1,3×10⁻⁵–2,0×10⁻⁵ | mL O2/(mmHg·mL) | Suga, Hayashi, Shirahata 1981 — medido em 10 corações caninos, ver Seção 6 |
+| MVO2: intercepto `b` | 0,015 | 0,01–0,025 | mL O2/batimento | Idem — **rotulado na UI como "canino, não normalizado por BSA humana"**; sem correlação estabelecida com Ees (ver Seção 6) |
 
 ---
 
 ## 8. Resumo das decisões de modelagem com trade-off explícito (D1–D4)
 
-- **D1 — fator de conversão para dyn·s·cm⁻⁵:** o fator correto é **×1333**
-  (1 mmHg·s/mL = 1333 dyn·s·cm⁻⁵), não ×80. ×80 é o fator usado para converter
-  **mmHg diretamente em dyn/cm²** sem passar por resistência — é um erro comum de
-  confundir "converter pressão" com "converter resistência". Vou usar **1333** na
-  implementação e sinalizo aqui a divergência em relação ao texto original do prompt
-  para sua aprovação explícita antes de codificar.
+- **D1 — fator de conversão para dyn·s·cm⁻⁵ (revisado após feedback):** minha
+  correção original estava incompleta — não é "1333, não 80", são **os dois, para
+  duas convenções de unidade diferentes**, exatamente como você apontou:
+  - Se a resistência já está na unidade canônica interna do simulador
+    (`mmHg·s/mL`), o fator é **×1333**.
+  - Se a resistência foi calculada do jeito clínico usual —
+    `R = ΔP[mmHg] / DC[L/min]` — o resultado dessa conta está em `mmHg·min/L`
+    (Unidade Wood), **não** em `mmHg·s/mL`, e o fator correto para chegar em
+    `dyn·s·cm⁻⁵` a partir daí é **×80**. É exatamente essa forma
+    (`ΔP[mmHg]/DC[L/min] × 80`) que aparece em toda calculadora clínica de RVS/RVP,
+    e é dali que vem o ×80 do prompt original — não estava errado, estava aplicado à
+    unidade errada no meu comentário anterior.
+  - Consistência entre os dois: `1 mmHg·s/mL = 16,667 mmHg·min/L`, e
+    `16,667 × 80 = 1333`. As duas constantes descrevem a mesma física.
+  - **Na implementação:** o `core` do solver só manipula `mmHg·s/mL` (nunca
+    `mmHg·min/L`) — é a unidade canônica de todo o documento. O utilitário de
+    apresentação (`units.ts`) exporá duas funções de conversão para
+    `dyn·s·cm⁻⁵`: uma a partir de `mmHg·s/mL` (×1333, para converter os
+    parâmetros internos do solver) e outra a partir de `mmHg·min/L`/Unidade Wood
+    (×80, para quando o usuário digitar uma RVS já calculada do jeito clínico
+    direto de DC em L/min — ela primeiro converte para `mmHg·s/mL` dividindo por
+    16,667, ou equivalentemente aplica ×80 direto para `dyn·s·cm⁻⁵` e depois
+    ÷1333 para `mmHg·s/mL` — ambos os caminhos dão o mesmo resultado). A UI deixa
+    explícito qual unidade de entrada está sendo usada em cada campo, para nunca
+    haver ambiguidade sobre qual fator se aplica.
 - **D2 — ESPVR linear vs. não-linear:** linear default, não-linear atrás de flag
   (Seção 1.2).
 - **D3 — acoplamento Tsys–FC:** `Tsys = k·√(RR)` com τ1/τ2 derivados proporcionalmente
@@ -584,37 +764,68 @@ aqui como se já estivessem validados.
 
 ## 9. Referências (consolidado)
 
-1. Suga H, Sagawa K, Shoukas AA. Circ Res. 1973;32:314-322.
-2. Sagawa K, Maughan L, Suga H, Sunagawa K. *Cardiac Contraction and the
+**Lidas integralmente nos PDFs fornecidos (marcadas ✅ — usadas para corrigir/reforçar
+o texto acima, não só citadas de memória):**
+
+1. ✅ Sagawa K. "The ventricular pressure-volume diagram revisited." Circ Res.
+   1978;43(5):677-687. Fonte primária da Eq. `Pes=Ees(V−Vd)`, da ressalva sobre
+   `Vd` variar nos primeiros ~80ms de sístole, e da escala canino→humano de `Ees`
+   usada para confirmar nosso default de `Ees_VE`.
+2. ✅ Suga H. "External mechanical work from relaxing ventricle." Am J Physiol.
+   1979;236(3):H494-H497. Fonte da definição de PVA (SW + energia potencial) e da
+   ressalva de que só ~68±5% (máx. ~70%) dessa energia potencial é de fato
+   conversível em trabalho externo mesmo em condições experimentais ótimas.
+3. ✅ Suga H, Hayashi T, Shirahata M. "Ventricular systolic pressure-volume area as
+   predictor of cardiac oxygen consumption." Am J Physiol. 1981;240(1):H39-H44.
+   Fonte primária das constantes `a`/`b` de MVO2 usadas em `params.ts` (Seção 7.3) e
+   da decisão de tratar a forma de 2 parâmetros como primária (Seção 6).
+4. ✅ Sunagawa K, Maughan WL, Burkhoff D, Sagawa K. "Left ventricular interaction
+   with arterial load studied in isolated canine ventricle." Am J Physiol.
+   1983;245(5):H773-H780. Fonte da derivação analítica de `Ea` a partir do
+   Windkessel de 3 elementos, da fórmula fechada `SV=(V_ED−V0)/(1+Ea/Ees)` (agora
+   nosso caso de validação analítica da Fase 1), e dos valores caninos de
+   `Zc/Rp/Ca` usados para conferir a razão `Zc/Rp` do nosso default.
+5. ✅ Walley KR. "Left ventricular function: time-varying elastance and left
+   ventricular aortic coupling." Crit Care. 2016;20:270. Revisão que sintetiza (sem
+   dado numérico novo usado aqui) o racional de casamento `Ea≈Ees` para eficiência
+   energética máxima — conferida contra o texto original, conceito parafraseado.
+
+**Demais referências (citadas por conhecimento de formalismo consolidado; ainda não
+verificadas contra o PDF primário — sinalizadas para revisão à medida que mais artigos
+forem enviados, ou antes do trecho de código correspondente ser escrito):**
+
+6. Suga H, Sagawa K, Shoukas AA. Circ Res. 1973;32:314-322 (formalismo TVE original).
+7. Sagawa K, Maughan L, Suga H, Sunagawa K. *Cardiac Contraction and the
    Pressure-Volume Relationship*. Oxford University Press, 1988.
-3. Klotz S, Dickstein ML, Burkhoff D. Nat Protoc. 2007;2(9):2152-2158 (single-beat
-   EDPVR) — coeficientes de regressão a confirmar contra a fonte antes de codificar.
-4. Klotz S et al. Am J Physiol Heart Circ Physiol. 2006;291:H403-H412.
-5. Stergiopulos N, Meister JJ, Westerhof N — formalização double-Hill de e(t).
-6. Westerhof N, Lambert JW, Noordergraaf A. J Appl Physiol. 1971 (Windkessel).
-7. Westerhof N, Lankhaar JW, Westerhof BE. Med Biol Eng Comput. 2009 (revisão
-   Windkessel).
-8. Guyton AC. Physiol Rev. 1955 (curvas de retorno venoso/função cardíaca).
-9. Rothe CF. Physiol Rev. 1983 (capacitância venosa, volume não estressado).
-10. Sunagawa K, Maughan WL, Sagawa K. Circ Res. 1985 (acoplamento V-A, resistência
-    arterial ótima).
-11. Burkhoff D, Sagawa K. Am J Physiol. 1986 (eficiência ventricular).
-12. Santamore WP, Burkhoff D. Am J Physiol. 1991 (interdependência ventricular).
-13. Beyar R, Dong SJ, Smith ER, et al. Am J Physiol. 1993 (modelo de septo).
-14. Suga H. Am J Physiol. 1979;236:H498-H505 (PVA/MVO2).
-15. Kass DA, Beyar R et al. Circulation. 1987 (Ees single-beat clínico).
-16. Deranged Physiology (Alex Yartsev) — capítulos de Cardiovascular System citados
+8. Klotz S, Dickstein ML, Burkhoff D. Nat Protoc. 2007;2(9):2152-2158 (single-beat
+   EDPVR) — coeficientes de regressão ainda a confirmar contra a fonte antes de
+   codificar essa parte.
+9. Klotz S et al. Am J Physiol Heart Circ Physiol. 2006;291:H403-H412.
+10. Stergiopulos N, Meister JJ, Westerhof N — formalização double-Hill de e(t).
+11. Westerhof N, Lambert JW, Noordergraaf A. J Appl Physiol. 1971 (Windkessel).
+12. Westerhof N, Lankhaar JW, Westerhof BE. Med Biol Eng Comput. 2009 (revisão
+    Windkessel).
+13. Guyton AC. Physiol Rev. 1955 (curvas de retorno venoso/função cardíaca).
+14. Rothe CF. Physiol Rev. 1983 (capacitância venosa, volume não estressado).
+15. Sunagawa K, Maughan WL, Sagawa K. Circ Res. 1985 (resistência arterial ótima —
+    artigo irmão do item 4 acima, ainda não lido na íntegra).
+16. Burkhoff D, Sagawa K. Am J Physiol. 1986 (eficiência ventricular).
+17. Santamore WP, Burkhoff D. Am J Physiol. 1991 (interdependência ventricular).
+18. Beyar R, Dong SJ, Smith ER, et al. Am J Physiol. 1993 (modelo de septo).
+19. Kass DA, Beyar R et al. Circulation. 1987 (Ees single-beat clínico).
+20. Deranged Physiology (Alex Yartsev) — capítulos de Cardiovascular System citados
     ao longo do documento (PV loops, Ees, EDPVR, retorno venoso, interdependência
     ventricular, efeitos da ventilação mecânica). Consultado para calibrar faixas de
     valores e sequência pedagógica; conceitos parafraseados, não copiados.
-17. EMCrit/PulmCrit — episódios com Daniel Burkhoff sobre loops P-V e suporte
+21. EMCrit/PulmCrit — episódios com Daniel Burkhoff sobre loops P-V e suporte
     circulatório mecânico; conteúdo de choque/fluidos/VD. Consultado para calibrar
     a ênfase clínica dos presets (Fase 4) e a lista de "o que intensivista quer ver".
     Conceitos parafraseados.
 
-**Nota de processo:** os itens 3, 5 e 16–17 acima serão **reconfirmados via busca web**
-no início da implementação de cada parte correspondente (curva de Klotz na Fase 2,
-presets clínicos na Fase 4), em vez de agora, para não travar a aprovação deste
-documento em uma verificação que só é bloqueante quando o código respectivo for
-escrito. As demais referências (1, 2, 6–15) são de formalismo matemático padrão que já
-verifiquei com confiança suficiente para virar código.
+**Nota de processo:** os itens 8, 10 e 20–21 acima serão **reconfirmados via busca
+web ou PDF primário** no início da implementação de cada parte correspondente (curva
+de Klotz na Fase 2, presets clínicos na Fase 4), em vez de agora. Os demais itens não
+marcados ✅ (6, 7, 9, 11–19) são formalismo matemático padrão amplamente
+reproduzido em múltiplas fontes secundárias que já verifiquei com confiança
+suficiente para virar código, e ficarão sujeitos a nova conferência se algum dos
+próximos PDFs anexados os cobrir diretamente.
