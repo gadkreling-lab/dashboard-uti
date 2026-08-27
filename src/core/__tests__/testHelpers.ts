@@ -25,8 +25,13 @@ export function settledSimulation(
   const state = volOverrides
     ? new Float64Array([
         volOverrides.V_VE ?? initialVolumes.V_VE,
+        volOverrides.V_VD ?? initialVolumes.V_VD,
+        volOverrides.V_AE ?? initialVolumes.V_AE,
+        volOverrides.V_AD ?? initialVolumes.V_AD,
         volOverrides.V_ao ?? initialVolumes.V_ao,
-        volOverrides.V_ven ?? initialVolumes.V_ven,
+        volOverrides.V_sv ?? initialVolumes.V_sv,
+        volOverrides.V_pa ?? initialVolumes.V_pa,
+        volOverrides.V_pv ?? initialVolumes.V_pv,
       ])
     : undefined;
   const sim = createSimulation(params, undefined, state);

@@ -29,9 +29,12 @@ export type MainToWorkerMessage =
  *   [1]                 dtSample (s) — intervalo entre amostras do laço quente
  *   [2]                 t0 (s) — tempo de simulação da primeira amostra
  *   [3..3+METRICS_COUNT) bloco de métricas, ordem fixa (ver `METRICS_FIELDS`)
- *   [depois]            nSamples de V_VE, depois nSamples de P_VE, depois nSamples de P_ao
+ *   [depois]            nSamples de V_VE, depois P_VE, depois P_ao, depois V_VD,
+ *                       depois P_VD — `CHANNEL_COUNT` canais no total, cada um
+ *                       com `nSamples` (ver `frameBufferLength`)
  */
 export const HEADER_SIZE = 3;
+export const CHANNEL_COUNT = 5; // vVe, pVe, pAo, vVd, pVd
 
 export const METRICS_FIELDS = [
   "sv",
@@ -44,12 +47,20 @@ export const METRICS_FIELDS = [
   "edv",
   "esv",
   "avgStepTimeUs",
+  "svVd",
+  "efVd",
+  "coVd",
+  "pasP",
+  "padP",
+  "pamP",
+  "pvc",
+  "pcp",
 ] as const;
 export type MetricsField = (typeof METRICS_FIELDS)[number];
 export const METRICS_COUNT = METRICS_FIELDS.length;
 
 export function frameBufferLength(nSamples: number): number {
-  return HEADER_SIZE + METRICS_COUNT + 3 * nSamples;
+  return HEADER_SIZE + METRICS_COUNT + CHANNEL_COUNT * nSamples;
 }
 
 export type WorkerToMainMessage =

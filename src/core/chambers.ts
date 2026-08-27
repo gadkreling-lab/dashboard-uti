@@ -123,19 +123,26 @@ export interface ActivationParams {
   tsysK: number; // s^0.5
   m1: number;
   m2: number;
+  /**
+   * Adiantamento de fase, em segundos, aplicado ao mesmo gerador e(t)
+   * (MODEL.md 1.5) — usado para os átrios, cuja contração antecede a
+   * ventricular em `avDelay` segundos. 0 para as câmaras ventriculares.
+   */
+  phaseAdvance?: s;
 }
 
 /** Calcula e(t) ∈ [0,1] no instante `t` (tempo absoluto de simulação, s). */
 export function activation(t: s, p: ActivationParams): number {
   const rr = 60 / p.heartRate;
   const tsysValue = tsys(p.tsysK, rr);
+  const tShifted = t + (p.phaseAdvance ?? 0);
   if (p.shape === "sine") {
-    return activationSine(t, rr, tsysValue);
+    return activationSine(tShifted, rr, tsysValue);
   }
   // Double-Hill: τ1 = 0,6·Tsys, τ2 = 1,0·Tsys (decisão D3, MODEL.md 1.4).
   const tau1 = 0.6 * tsysValue;
   const tau2 = 1.0 * tsysValue;
-  return activationDoubleHill(t, rr, tau1, tau2, p.m1, p.m2);
+  return activationDoubleHill(tShifted, rr, tau1, tau2, p.m1, p.m2);
 }
 
 /** Pressão instantânea da câmara: P(V,t) = e(t)·Pes(V) + [1-e(t)]·Ped(V). */

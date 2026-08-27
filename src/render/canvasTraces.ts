@@ -3,7 +3,7 @@
  * da Fase 1). Mesmo princípio do loop PV: Canvas 2D puro, sem D3.
  */
 
-import type { RingBuffer } from "./ringBuffer.ts";
+import type { RingBuffer, RingSample } from "./ringBuffer.ts";
 
 export function drawTraces(
   ctx: CanvasRenderingContext2D,
@@ -19,13 +19,13 @@ export function drawTraces(
   let tMax = -Infinity;
   let pMin = Infinity;
   let pMax = -Infinity;
-  ring.forEach((t, _vVe, pVe, pAo) => {
-    if (t < tMin) tMin = t;
-    if (t > tMax) tMax = t;
-    if (pVe < pMin) pMin = pVe;
-    if (pVe > pMax) pMax = pVe;
-    if (pAo < pMin) pMin = pAo;
-    if (pAo > pMax) pMax = pAo;
+  ring.forEach((s) => {
+    if (s.t < tMin) tMin = s.t;
+    if (s.t > tMax) tMax = s.t;
+    if (s.pVe < pMin) pMin = s.pVe;
+    if (s.pVe > pMax) pMax = s.pVe;
+    if (s.pAo < pMin) pMin = s.pAo;
+    if (s.pAo > pMax) pMax = s.pAo;
   });
   const pPad = (pMax - pMin) * 0.1 || 5;
   pMin = Math.max(0, pMin - pPad);
@@ -45,14 +45,14 @@ export function drawTraces(
   }
   ctx.stroke();
 
-  function drawSeries(color: string, pick: (pVe: number, pAo: number) => number) {
+  function drawSeries(color: string, pick: (s: RingSample) => number) {
     ctx.strokeStyle = color;
     ctx.lineWidth = 2;
     ctx.beginPath();
     let first = true;
-    ring.forEach((t, _vVe, pVe, pAo) => {
-      const x = toX(t);
-      const y = toY(pick(pVe, pAo));
+    ring.forEach((s) => {
+      const x = toX(s.t);
+      const y = toY(pick(s));
       if (first) {
         ctx.moveTo(x, y);
         first = false;
@@ -63,6 +63,6 @@ export function drawTraces(
     ctx.stroke();
   }
 
-  drawSeries("#f2cc8f", (pVe) => pVe); // P_VE(t)
-  drawSeries("#81b29a", (_pVe, pAo) => pAo); // P_ao(t)
+  drawSeries("#f2cc8f", (s) => s.pVe); // P_VE(t)
+  drawSeries("#81b29a", (s) => s.pAo); // P_ao(t)
 }

@@ -67,7 +67,9 @@ export function useSimWorker() {
           const vVe = view[base + i];
           const pVe = view[base + nSamples + i];
           const pAo = view[base + 2 * nSamples + i];
-          ring.push(t, vVe, pVe, pAo);
+          const vVd = view[base + 3 * nSamples + i];
+          const pVd = view[base + 4 * nSamples + i];
+          ring.push(t, vVe, pVe, pAo, vVd, pVd);
         }
       }
     };

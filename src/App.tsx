@@ -10,14 +10,15 @@ export default function App() {
   const { ringRef, paramsRef, metrics, instability, setParams, bolus, reset } =
     useSimWorker();
 
-  const pvCanvasRef = useRef<HTMLCanvasElement>(null);
+  const pvVeCanvasRef = useRef<HTMLCanvasElement>(null);
+  const pvVdCanvasRef = useRef<HTMLCanvasElement>(null);
   const tracesCanvasRef = useRef<HTMLCanvasElement>(null);
-  const fps = useRenderLoop(ringRef, paramsRef, pvCanvasRef, tracesCanvasRef);
+  const fps = useRenderLoop(ringRef, paramsRef, pvVeCanvasRef, pvVdCanvasRef, tracesCanvasRef);
 
   return (
     <div className="app">
       <header className="app-header">
-        <h1>Simulador de Loops Pressão-Volume — Fase 1</h1>
+        <h1>Simulador de Loops Pressão-Volume — Fase 2</h1>
         <p className="disclaimer">
           Ferramenta educacional. Não validada para decisão clínica em pacientes
           individuais.
@@ -32,7 +33,8 @@ export default function App() {
       )}
 
       <main className="app-grid">
-        <PvLoopPanel canvasRef={pvCanvasRef} />
+        <PvLoopPanel canvasRef={pvVeCanvasRef} title="Loop P-V do Ventrículo Esquerdo" />
+        <PvLoopPanel canvasRef={pvVdCanvasRef} title="Loop P-V do Ventrículo Direito" />
         <TracesPanel canvasRef={tracesCanvasRef} />
         <ControlsPanel onChange={setParams} onBolus={bolus} />
         <MetricsPanel metrics={metrics} fps={fps} />

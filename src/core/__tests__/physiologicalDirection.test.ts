@@ -111,13 +111,13 @@ describe("↑FC isolado (cronotropismo)", () => {
     const base = steadyBeatMetrics({}, 40, {
       V_VE: initialVolumes.V_VE,
       V_ao: initialVolumes.V_ao,
-      V_ven: initialVolumes.V_ven,
+      V_sv: initialVolumes.V_sv,
     });
     const highRate = defaultParams().heartRate * 1.6;
     const withHighRate = steadyBeatMetrics({ heartRate: highRate }, 60, {
       V_VE: initialVolumes.V_VE,
       V_ao: initialVolumes.V_ao,
-      V_ven: initialVolumes.V_ven,
+      V_sv: initialVolumes.V_sv,
     });
 
     expect(withHighRate.sv).toBeLessThan(base.sv);

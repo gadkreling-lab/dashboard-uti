@@ -1,19 +1,56 @@
 /**
- * Desenho do loop PV do VE em Canvas 2D — ESPVR, EDPVR e o loop do último
- * ciclo sobrepostos (ARCHITECTURE.md Seção 7, UI da Fase 1). Sem D3/SVG por
- * ponto — só operações de path do Canvas 2D, chamado a cada frame de
- * `requestAnimationFrame`.
+ * Desenho do loop PV (VE ou VD) em Canvas 2D — ESPVR, EDPVR e o loop do
+ * último ciclo sobrepostos (ARCHITECTURE.md Seção 7). Sem D3/SVG por ponto
+ * — só operações de path do Canvas 2D, chamado a cada frame de
+ * `requestAnimationFrame`. Fase 2: generalizado para desenhar tanto o loop
+ * do VE quanto o do VD (mesma função, seletor de câmara).
  */
 
 import { ped, pes } from "../core/chambers.ts";
 import type { SimParams } from "../core/params.ts";
-import type { RingBuffer } from "./ringBuffer.ts";
+import type { RingBuffer, RingSample } from "./ringBuffer.ts";
 
 export interface ViewBox {
   vMin: number;
   vMax: number;
   pMin: number;
   pMax: number;
+}
+
+export type PvChamber = "VE" | "VD";
+
+interface ChamberEspvrParams {
+  ees: number;
+  v0: number;
+  p0: number;
+  lambda: number;
+  v0d: number;
+}
+
+function chamberParams(params: SimParams, chamber: PvChamber): ChamberEspvrParams {
+  if (chamber === "VD") {
+    return {
+      ees: params.Ees_VD,
+      v0: params.V0_VD,
+      p0: params.P0_VD,
+      lambda: params.lambda_VD,
+      v0d: params.V0d_VD,
+    };
+  }
+  return {
+    ees: params.Ees_VE,
+    v0: params.V0_VE,
+    p0: params.P0_VE,
+    lambda: params.lambda_VE,
+    v0d: params.V0d_VE,
+  };
+}
+
+function volumeOf(s: RingSample, chamber: PvChamber): number {
+  return chamber === "VD" ? s.vVd : s.vVe;
+}
+function pressureOf(s: RingSample, chamber: PvChamber): number {
+  return chamber === "VD" ? s.pVd : s.pVe;
 }
 
 /**
@@ -31,10 +68,10 @@ export function findLastClosedCycle(
   let prevCycle: number | null = null;
   const boundaries: number[] = [];
 
-  ring.forEach((t) => {
-    const cycle = Math.floor(t / period);
+  ring.forEach((s) => {
+    const cycle = Math.floor(s.t / period);
     if (prevCycle !== null && cycle !== prevCycle) {
-      boundaries.push(t);
+      boundaries.push(s.t);
     }
     prevCycle = cycle;
   }, lookbackSamples);
@@ -57,6 +94,7 @@ export function computeAutoViewBox(
   params: SimParams,
   cycleRange: { tStart: number; tEnd: number } | null,
   lookbackSamples: number,
+  chamber: PvChamber = "VE",
 ): ViewBox {
   let vMin = Infinity;
   let vMax = -Infinity;
@@ -64,30 +102,30 @@ export function computeAutoViewBox(
   let pMax = -Infinity;
 
   if (cycleRange) {
-    ring.forEachInTimeRange(
-      cycleRange.tStart,
-      cycleRange.tEnd,
-      lookbackSamples,
-      (_t, vVe, pVe) => {
-        if (vVe < vMin) vMin = vVe;
-        if (vVe > vMax) vMax = vVe;
-        if (pVe < pMin) pMin = pVe;
-        if (pVe > pMax) pMax = pVe;
-      },
-    );
+    ring.forEachInTimeRange(cycleRange.tStart, cycleRange.tEnd, lookbackSamples, (s) => {
+      const v = volumeOf(s, chamber);
+      const p = pressureOf(s, chamber);
+      if (v < vMin) vMin = v;
+      if (v > vMax) vMax = v;
+      if (p < pMin) pMin = p;
+      if (p > pMax) pMax = p;
+    });
   }
 
   if (!Number.isFinite(vMin)) {
     // buffer ainda vazio — janela default plausível
-    return { vMin: 0, vMax: 200, pMin: 0, pMax: 160 };
+    return chamber === "VD"
+      ? { vMin: 0, vMax: 220, pMin: 0, pMax: 40 }
+      : { vMin: 0, vMax: 200, pMin: 0, pMax: 160 };
   }
 
   // garante que a ESPVR e a EDPVR fiquem visíveis na janela
-  const pesAtVMax = pes(vMax, params.Ees_VE, params.V0_VE, params.espvrNonlinearAlpha);
-  const pedAtVMin = ped(vMin, params.P0_VE, params.lambda_VE, params.V0d_VE);
+  const cp = chamberParams(params, chamber);
+  const pesAtVMax = pes(vMax, cp.ees, cp.v0, params.espvrNonlinearAlpha);
+  const pedAtVMin = ped(vMin, cp.p0, cp.lambda, cp.v0d);
   pMax = Math.max(pMax, pesAtVMax);
   pMin = Math.min(pMin, pedAtVMin, 0);
-  vMin = Math.min(vMin, params.V0_VE);
+  vMin = Math.min(vMin, cp.v0);
 
   const vPad = (vMax - vMin) * 0.12 || 10;
   const pPad = (pMax - pMin) * 0.12 || 10;
@@ -113,13 +151,15 @@ export function drawPvLoop(
   ring: RingBuffer,
   params: SimParams,
   samplesForOneCycle: number,
+  chamber: PvChamber = "VE",
 ): void {
   ctx.clearRect(0, 0, width, height);
 
   const period = 60 / params.heartRate;
   const lookback = Math.round(samplesForOneCycle * 1.5);
   const cycleRange = findLastClosedCycle(ring, period, lookback);
-  const vb = computeAutoViewBox(ring, params, cycleRange, lookback);
+  const vb = computeAutoViewBox(ring, params, cycleRange, lookback, chamber);
+  const cp = chamberParams(params, chamber);
 
   // grade de fundo
   ctx.strokeStyle = "#2a2f3a";
@@ -142,7 +182,7 @@ export function drawPvLoop(
   const espvrSteps = 40;
   for (let i = 0; i <= espvrSteps; i++) {
     const v = vb.vMin + ((vb.vMax - vb.vMin) * i) / espvrSteps;
-    const p = pes(v, params.Ees_VE, params.V0_VE, params.espvrNonlinearAlpha);
+    const p = pes(v, cp.ees, cp.v0, params.espvrNonlinearAlpha);
     const x = toCanvasX(v, vb, width);
     const y = toCanvasY(p, vb, height);
     if (i === 0) ctx.moveTo(x, y);
@@ -157,7 +197,7 @@ export function drawPvLoop(
   const edpvrSteps = 60;
   for (let i = 0; i <= edpvrSteps; i++) {
     const v = vb.vMin + ((vb.vMax - vb.vMin) * i) / edpvrSteps;
-    const p = ped(v, params.P0_VE, params.lambda_VE, params.V0d_VE);
+    const p = ped(v, cp.p0, cp.lambda, cp.v0d);
     const x = toCanvasX(v, vb, width);
     const y = toCanvasY(p, vb, height);
     if (i === 0) ctx.moveTo(x, y);
@@ -171,9 +211,9 @@ export function drawPvLoop(
     ctx.lineWidth = 2.5;
     ctx.beginPath();
     let first = true;
-    ring.forEachInTimeRange(cycleRange.tStart, cycleRange.tEnd, lookback, (_t, vVe, pVe) => {
-      const x = toCanvasX(vVe, vb, width);
-      const y = toCanvasY(pVe, vb, height);
+    ring.forEachInTimeRange(cycleRange.tStart, cycleRange.tEnd, lookback, (s) => {
+      const x = toCanvasX(volumeOf(s, chamber), vb, width);
+      const y = toCanvasY(pressureOf(s, chamber), vb, height);
       if (first) {
         ctx.moveTo(x, y);
         first = false;
@@ -190,7 +230,13 @@ export function drawPvLoop(
   if (latest) {
     ctx.fillStyle = "#f2cc8f";
     ctx.beginPath();
-    ctx.arc(toCanvasX(latest.vVe, vb, width), toCanvasY(latest.pVe, vb, height), 4, 0, Math.PI * 2);
+    ctx.arc(
+      toCanvasX(volumeOf(latest, chamber), vb, width),
+      toCanvasY(pressureOf(latest, chamber), vb, height),
+      4,
+      0,
+      Math.PI * 2,
+    );
     ctx.fill();
   }
 }

@@ -1,5 +1,5 @@
 /**
- * Métricas derivadas — subconjunto ativo na Fase 1 (VE isolado).
+ * Métricas derivadas — Fase 2 (circuito fechado completo, ambos os lados).
  * Ver MODEL.md Seção 6. PVA/MVO2/Ea completos ficam para fases seguintes
  * (painel de métricas completo é escopo da Fase 4 — ARCHITECTURE.md Seção 7),
  * mas `effectiveArterialElastance` já é exposta aqui porque é necessária
@@ -9,6 +9,7 @@
 import type { Simulation } from "./simulation.ts";
 import { stepSimulation } from "./simulation.ts";
 import { instantaneousQuantities } from "./circulation.ts";
+import { IDX_V_VD, IDX_V_VE } from "./state.ts";
 import type { mL, mmHg, s } from "./units.ts";
 
 export interface BeatSamples {
@@ -16,6 +17,11 @@ export interface BeatSamples {
   vVe: Float64Array;
   pVe: Float64Array;
   pAo: Float64Array;
+  vVd: Float64Array;
+  pVd: Float64Array;
+  pPa: Float64Array;
+  pSv: Float64Array;
+  pPv: Float64Array;
 }
 
 /**
@@ -29,6 +35,11 @@ export function recordBeat(sim: Simulation, beatDuration: s): BeatSamples {
   const vVe = new Float64Array(n);
   const pVe = new Float64Array(n);
   const pAo = new Float64Array(n);
+  const vVd = new Float64Array(n);
+  const pVd = new Float64Array(n);
+  const pPa = new Float64Array(n);
+  const pSv = new Float64Array(n);
+  const pPv = new Float64Array(n);
 
   for (let i = 0; i < n; i++) {
     const report = stepSimulation(sim);
@@ -39,12 +50,17 @@ export function recordBeat(sim: Simulation, beatDuration: s): BeatSamples {
     }
     const q = instantaneousQuantities(sim.state, sim.t, sim.params);
     t[i] = sim.t;
-    vVe[i] = sim.state[0];
+    vVe[i] = sim.state[IDX_V_VE];
     pVe[i] = q.pVe;
     pAo[i] = q.pAo;
+    vVd[i] = sim.state[IDX_V_VD];
+    pVd[i] = q.pVd;
+    pPa[i] = q.pPa;
+    pSv[i] = q.pSv;
+    pPv[i] = q.pPv;
   }
 
-  return { t, vVe, pVe, pAo };
+  return { t, vVe, pVe, pAo, vVd, pVd, pPa, pSv, pPv };
 }
 
 export interface BeatMetrics {
@@ -58,6 +74,17 @@ export interface BeatMetrics {
   pam: mmHg;
   dPdtMax: number; // mmHg/s
   dPdtMin: number; // mmHg/s
+  // Lado direito / circulação pulmonar (Fase 2).
+  edvVd: mL;
+  esvVd: mL;
+  svVd: mL;
+  efVd: number;
+  coVd: number; // L/min — deve convergir para ≈co em regime estável
+  pasP: mmHg; // PAP sistólica
+  padP: mmHg; // PAP diastólica
+  pamP: mmHg; // PAP média
+  pvc: mmHg; // pressão média do compartimento venoso sistêmico
+  pcp: mmHg; // pressão média do compartimento venoso pulmonar (proxy de PCP/wedge)
 }
 
 function maxOf(arr: Float64Array): number {
@@ -99,7 +126,40 @@ export function computeBeatMetrics(
     if (dpdt < dPdtMin) dPdtMin = dpdt;
   }
 
-  return { edv, esv, sv, ef, co, pas, pad, pam, dPdtMax, dPdtMin };
+  const edvVd = maxOf(samples.vVd);
+  const esvVd = minOf(samples.vVd);
+  const svVd = edvVd - esvVd;
+  const efVd = svVd / edvVd;
+  const coVd = (svVd * heartRate) / 1000;
+
+  const pasP = maxOf(samples.pPa);
+  const padP = minOf(samples.pPa);
+  const pamP = meanOf(samples.pPa);
+  const pvc = meanOf(samples.pSv);
+  const pcp = meanOf(samples.pPv);
+
+  return {
+    edv,
+    esv,
+    sv,
+    ef,
+    co,
+    pas,
+    pad,
+    pam,
+    dPdtMax,
+    dPdtMin,
+    edvVd,
+    esvVd,
+    svVd,
+    efVd,
+    coVd,
+    pasP,
+    padP,
+    pamP,
+    pvc,
+    pcp,
+  };
 }
 
 /**
@@ -123,6 +183,16 @@ export interface CycleMetricsTracker {
   minDPdt: number;
   prevPVe: number | null;
   prevT: number | null;
+  maxVVd: number;
+  minVVd: number;
+  maxPPa: number;
+  minPPa: number;
+  sumPPa: number;
+  countPPa: number;
+  sumPSv: number;
+  countPSv: number;
+  sumPPv: number;
+  countPPv: number;
   last: BeatMetrics | null;
 }
 
@@ -139,6 +209,16 @@ export function createCycleMetricsTracker(): CycleMetricsTracker {
     minDPdt: Infinity,
     prevPVe: null,
     prevT: null,
+    maxVVd: -Infinity,
+    minVVd: Infinity,
+    maxPPa: -Infinity,
+    minPPa: Infinity,
+    sumPPa: 0,
+    countPPa: 0,
+    sumPSv: 0,
+    countPSv: 0,
+    sumPPv: 0,
+    countPPv: 0,
     last: null,
   };
 }
@@ -158,6 +238,10 @@ export function updateCycleMetricsTracker(
   pVe: mmHg,
   pAo: mmHg,
   heartRate: number,
+  vVd: mL,
+  pPa: mmHg,
+  pSv: mmHg,
+  pPv: mmHg,
 ): void {
   const cycleIndex = Math.floor(t / period);
   if (tr.cycleIndex === -1) {
@@ -167,6 +251,9 @@ export function updateCycleMetricsTracker(
     const edv = tr.maxVVe;
     const esv = tr.minVVe;
     const sv = edv - esv;
+    const edvVd = tr.maxVVd;
+    const esvVd = tr.minVVd;
+    const svVd = edvVd - esvVd;
     tr.last = {
       edv,
       esv,
@@ -178,6 +265,16 @@ export function updateCycleMetricsTracker(
       pam: tr.countPAo > 0 ? tr.sumPAo / tr.countPAo : Number.NaN,
       dPdtMax: tr.maxDPdt,
       dPdtMin: tr.minDPdt,
+      edvVd,
+      esvVd,
+      svVd,
+      efVd: svVd / edvVd,
+      coVd: (svVd * heartRate) / 1000,
+      pasP: tr.maxPPa,
+      padP: tr.minPPa,
+      pamP: tr.countPPa > 0 ? tr.sumPPa / tr.countPPa : Number.NaN,
+      pvc: tr.countPSv > 0 ? tr.sumPSv / tr.countPSv : Number.NaN,
+      pcp: tr.countPPv > 0 ? tr.sumPPv / tr.countPPv : Number.NaN,
     };
     tr.cycleIndex = cycleIndex;
     tr.maxVVe = -Infinity;
@@ -188,6 +285,16 @@ export function updateCycleMetricsTracker(
     tr.countPAo = 0;
     tr.maxDPdt = -Infinity;
     tr.minDPdt = Infinity;
+    tr.maxVVd = -Infinity;
+    tr.minVVd = Infinity;
+    tr.maxPPa = -Infinity;
+    tr.minPPa = Infinity;
+    tr.sumPPa = 0;
+    tr.countPPa = 0;
+    tr.sumPSv = 0;
+    tr.countPSv = 0;
+    tr.sumPPv = 0;
+    tr.countPPv = 0;
   }
 
   if (vVe > tr.maxVVe) tr.maxVVe = vVe;
@@ -196,6 +303,17 @@ export function updateCycleMetricsTracker(
   if (pAo < tr.minPAo) tr.minPAo = pAo;
   tr.sumPAo += pAo;
   tr.countPAo += 1;
+
+  if (vVd > tr.maxVVd) tr.maxVVd = vVd;
+  if (vVd < tr.minVVd) tr.minVVd = vVd;
+  if (pPa > tr.maxPPa) tr.maxPPa = pPa;
+  if (pPa < tr.minPPa) tr.minPPa = pPa;
+  tr.sumPPa += pPa;
+  tr.countPPa += 1;
+  tr.sumPSv += pSv;
+  tr.countPSv += 1;
+  tr.sumPPv += pPv;
+  tr.countPPv += 1;
 
   if (tr.prevPVe !== null && tr.prevT !== null) {
     const dt = t - tr.prevT;

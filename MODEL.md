@@ -1,8 +1,10 @@
 # MODEL.md — Fisiologia e equações do simulador de loops P-V
 
-Status: **Fase 1 concluída** (VE isolado + Windkessel de 3 elementos + loop PV
-renderizado — ver `src/core`, `src/worker`, `src/render`, `src/ui`, e o resumo de
-entrega no histórico do projeto). Este documento especifica o modelo matemático
+Status: **Fase 2 concluída** (circuito fechado completo — VE, VD, AE, AD,
+circulação pulmonar, compartimentos venosos sistêmico/pulmonar com volume
+estressado/não-estressado, MSFP e diagrama de Guyton derivados da simulação —
+ver `src/core`, `src/worker`, `src/render`, `src/ui`, e o resumo de entrega no
+histórico do projeto). Este documento especifica o modelo matemático
 completo (incluindo partes que só serão *implementadas* nas Fases 2 em diante), os
 parâmetros com seus valores default/faixas/fontes, e as decisões de modelagem onde
 havia mais de uma opção defensável na literatura.
@@ -414,6 +416,17 @@ Mesma formulação TVE, com:
 valores típicos de Ees atrial: literatura de elastância atrial humana (ordem de
 grandeza consolidada em múltiplas séries ecocardiográficas/cateterismo).
 
+**Nota de implementação (Fase 2):** o offset é implementado como um
+`phaseAdvance` opcional em `ActivationParams` (`src/core/chambers.ts`) —
+`e_atrial(t) = e(t + avDelay)`, mesmo gerador double-Hill/seno do VE/VD,
+avaliado num instante deslocado para a frente (contração antecipada). A
+faixa do slider foi ampliada para `0,0–0,16 s` (em vez de `0,10–0,16`) para
+permitir simular perda de sincronismo AV por deslocamento de fase até zero;
+o modo "sem contração atrial efetiva" (`Ees_atrial → residual`, sem pico
+sincronizado) descrito acima como alternativa mais realista para fibrilação
+atrial **não** foi implementado na Fase 2 — fica para quando o simulador
+tratar arritmias explicitamente (fora do escopo atual).
+
 ---
 
 ## 2. Válvulas
@@ -504,6 +517,20 @@ Estrutura análoga (Windkessel + venoso), com resistência basal muito menor (~1
 da sistêmica) e complacência arterial maior — leito pulmonar é de baixa
 pressão/resistência e alta complacência.
 
+**Decisão de implementação — Windkessel pulmonar de 2 elementos (sem `Zc`
+próprio):** ao contrário do lado sistêmico (Seção 3.1, 3 elementos — `Zc` em
+série + `Rp` + `Ca`), o lado pulmonar é implementado como Windkessel de
+**2 elementos** (`RpPulm` + `CaPulm`, sem impedância característica em
+série). Racional: `Zc` sistêmico existe para modelar o salto inicial rápido
+de pressão aórtica por causa da impedância de entrada de um vaso rígido de
+alto fluxo (aorta proximal); o leito pulmonar é estruturalmente diferente —
+vasos mais complacentes, pressões bem mais baixas — e a literatura consultada
+para este projeto não documentou um `Zc` pulmonar com a mesma robustez de
+evidência que o `Zc` sistêmico (Sunagawa 1983, Seção 3.1). Consequência
+prática já visível na fragilidade numérica: **a válvula pulmonar, como a
+mitral, não tem elemento em série análogo a um `Zc` protegendo-a** — ver
+`LIMITATIONS.md`.
+
 ### 3.4 Volume estressado vs. não estressado e MSFP
 
 ```
@@ -562,6 +589,19 @@ faixa fisiológica; para cada valor:
 **Fonte:** Guyton AC. "Determination of cardiac output by equating venous return
 curves with cardiac response curves." Physiol Rev. 1955 — construção clássica do
 diagrama, reproduzida aqui por simulação em vez de por fórmula fechada.
+
+**Status de implementação (Fase 2):** o mecanismo de "PVC clampada" descrito
+acima está implementado em `src/core/guyton.ts`
+(`sweepVenousReturnCurve`/`sweepCardiacFunctionCurve`/`findGuytonCrossing`) —
+`V_sv` é reafirmado a cada passo de integração para manter `P_sv` fixa
+enquanto o resto do circuito assenta em torno daquele valor, exatamente como
+descrito. **Não implementado ainda:** o teste automatizado de consistência
+comparando o cruzamento das curvas varridas com o ponto de operação da
+simulação em malha fechada (mencionado no procedimento acima), e o painel de
+UI que desenha o diagrama — ambos ficam como a maior fragilidade em aberto
+desta entrega da Fase 2 (ver resumo de entrega). A MSFP em si (algébrica e
+por parada virtual) está implementada e testada (`computeMsfpAlgebraic`,
+`measureMsfpVirtualStop`, `closedLoopFase2.test.ts`).
 
 ---
 
@@ -1057,18 +1097,45 @@ V-A (Sunagawa et al. 1983, Seção 4.1) prevê o SV medido com <3,3% de erro nes
 defaults, subindo para <10% sob afterload/contratilidade alterados — validado em
 `src/core/__tests__/analyticalValidation.test.ts`.
 
-### 7.2 Demais câmaras e compartimentos (documentado agora, ativado na Fase 2)
+### 7.2 Demais câmaras e compartimentos (Fase 2 — circuito fechado completo)
 
 | Parâmetro | Default | Faixa | Unidade | Fonte |
 |---|---|---|---|---|
 | Ees_VD | 0,6 | 0,2–1,5 | mmHg/mL | VD normalmente ~1/3 da contratilidade do VE (câmara de baixa pressão) — Deranged Physiology, "RV function" |
 | Ees_AE, Ees_AD | 0,4 / 0,3 | 0,1–1,0 | mmHg/mL | Contratilidade atrial, ordem de grandeza bem menor que a ventricular |
-| Rv (resistência venosa sistêmica) | 0,05 | 0,02–0,2 | mmHg·s/mL | Pequena fração de Rp — a maior parte da queda pressórica é pré-capilar |
+| Rv (resistência venosa sistêmica) | 0,075 | 0,02–0,2 | mmHg·s/mL | Pequena fração de Rp — a maior parte da queda pressórica é pré-capilar; ajustado (0,05→0,075) na calibração empírica da Fase 2 (ver nota abaixo) |
 | Rp pulmonar | 0,1 | 0,03–0,4 | mmHg·s/mL | ~1/8–1/10 da Rp sistêmica — leito pulmonar de baixa resistência |
 | Ca pulmonar | 4,0 | 2,0–8,0 | mL/mmHg | Leito pulmonar de alta complacência |
-| AV delay | 0,12 | 0,10–0,16 | s | Ver Seção 1.5 |
-| V_total (volume sanguíneo total) | 5000 | 3000–7000 | mL | Volemia normal adulto ~65–75 mL/kg |
-| V_unstressed sistêmico venoso | ~2700 (a calibrar) | — | mL | A maior parte do volume não estressado está no leito venoso sistêmico (Rothe 1983) — valor exato calibrado para que MSFP basal caia em ~7–10 mmHg (faixa clássica) |
+| AV delay | 0,12 | 0,0–0,16 | s | Ver Seção 1.5; 0 permite simular perda de sincronismo AV |
+| Volume sanguíneo circulante do circuito (soma dos 8 compartimentos) | 3600 | — | mL | Ver nota de calibração abaixo — mesma simplificação já assumida na Fase 1 (não é a volemia anatômica completa de ~5000 mL; é o volume "efetivo" que faz este circuito simplificado de 8 compartimentos operar nas faixas fisiológicas normais) |
+| V_unstressed sistêmico venoso basal (`svUnstressedBase`) | 2700 | 1500–4000 | mL | A maior parte do volume não estressado está no leito venoso sistêmico (Rothe 1983) |
+| V_unstressed venoso pulmonar basal (`pvUnstressedBase`) | 150 | 0–400 | mL | Leito pulmonar tem volume não-estressado bem menor que o sistêmico |
+
+**Nota de calibração — Fase 2 (varredura empírica, `src/core/__tests__` +
+scripts de sweep descartados após uso, mesma metodologia da Fase 1):** ao
+fechar o circuito (Seção 3.2–3.4), os defaults herdados da Fase 1 (`Rv=0,05`,
+`V_sv` inicial = 3200 mL) produziam um regime estável claramente hipervolêmico
+— PAS/PAD/PAM ≈ 211/134/174 mmHg, DC ≈ 10,3 L/min, EDV ≈ 238 mL — porque o
+circuito fechado retorna volume ao VE de forma mais eficiente do que o
+reservatório simplificado da Fase 1 fazia (o retorno venoso agora passa por
+átrio direito → VD → pulmão → átrio esquerdo em vez de um único reservatório
+de complacência grande absorvendo pressão). Investigado antes de re-tunar:
+o gradiente PAM−PVC ≈ DC×Rp já bastava para explicar a maior parte do excesso
+de pressão (DC ~2× o esperado), então o problema raiz é volume/retorno venoso
+em excesso, não uma resistência mal calibrada isoladamente. Corrigido
+reduzindo o volume inicial do compartimento venoso sistêmico (3200→2600 mL,
+volume total do circuito 4200→3600 mL) e aumentando `Rv` (0,05→0,075) para
+reduzir o retorno venoso na mesma proporção que o excesso de DC observado.
+Resultado no regime estável (defaults finais): PAS/PAD/PAM = 128/81/106 mmHg,
+DC = 6,12 L/min, EF = 56% (VE) / 62% (VD), SV_VE ≈ SV_VD (81,6 vs 81,7 mL,
+<1% de diferença — verificado em `closedLoopFase2.test.ts`), PAP
+sistólica/diastólica/média = 21/8/14 mmHg, PVC ≈ 9,3 mmHg, PCP (proxy) ≈ 4,2
+mmHg — todos dentro ou próximos das faixas de referência clássicas, exceto
+PCP, que fica abaixo do intervalo normal costumeiro (6–12 mmHg); não foi
+forçado para dentro da faixa porque fazer isso exigia reduzir
+`pvUnstressedBase` o bastante para também empurrar PAS/DC para fora de faixa
+(compartimentos acoplados) — registrado como uma limitação conhecida do
+ajuste atual, não corrigido às cegas (ver `LIMITATIONS.md`).
 
 ### 7.3 Válvulas, pericárdio, torácico (documentado agora, ativado nas Fases 3–4)
 

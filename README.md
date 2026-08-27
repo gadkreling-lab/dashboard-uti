@@ -10,19 +10,27 @@ captura.
 > **Disclaimer.** Ferramenta educacional. Não validada para decisão
 > clínica em pacientes individuais.
 
-## Status: Fase 1
+## Status: Fase 2
 
-VE isolado + Windkessel sistêmico de 3 elementos + válvulas
-aórtica/mitral (diodo-resistivo) + reservatório venoso simplificado.
-Sliders de contratilidade (`Ees`), EDPVR (`P0`, `λ`), pós-carga (`Rp`,
-`Ca`) e frequência cardíaca. Loop P-V e traçados de `P_VE(t)`/`P_ao(t)`
-em Canvas 2D, atualizados em tempo real a partir de um Web Worker.
+Circuito fechado completo: VE, VD, AE, AD (mesma formulação TVE), 4
+válvulas (mitral, aórtica, tricúspide, pulmonar — diodo-resistivo),
+Windkessel sistêmico de 3 elementos + Windkessel pulmonar de 2 elementos,
+compartimentos venosos sistêmico/pulmonar com volume estressado/
+não-estressado, MSFP (algébrica e por "parada virtual") e as curvas do
+diagrama de Guyton (varredura de PVC clampada) derivadas por simulação
+em `src/core/guyton.ts`. Dois painéis de loop P-V (VE e VD), traçados de
+`P_VE(t)`/`P_ao(t)`, e sliders de contratilidade (`Ees` VE/VD), EDPVR
+(`P0`, `λ`), pós-carga sistêmica (`Rp`, `Ca`) e pulmonar (`RpPulm`),
+frequência cardíaca, tônus venoso e atraso AV. Tudo em Canvas 2D,
+atualizado em tempo real a partir de um Web Worker.
 
-O que **não** está nesta fase (ver `ARCHITECTURE.md` Seção 7 para o
-escopo completo e `LIMITATIONS.md` para as implicações fisiológicas):
-átrios, VD, circulação pulmonar, volume estressado/não-estressado,
+O que **não** está ainda (ver `ARCHITECTURE.md` Seção 7 para o escopo
+completo e `LIMITATIONS.md` para as implicações fisiológicas):
 interdependência ventricular, pericárdio, pressão intratorácica, lesões
-valvares, presets clínicos, PVA/MVO2, exportação.
+valvares, presets clínicos, PVA/MVO2, exportação — e, dentro da própria
+Fase 2, o painel de UI do diagrama de Guyton e o teste automatizado de
+consistência do cruzamento das curvas (as funções de varredura já
+existem em `guyton.ts`, só não têm painel nem teste ainda).
 
 ## Como rodar
 
@@ -42,7 +50,9 @@ volume, direção dos efeitos fisiológicos isolados (pós-carga,
 contratilidade, pré-carga/bolus, frequência cardíaca), detecção de
 instabilidade, validação analítica contra a fórmula fechada de
 acoplamento V-A (Sunagawa et al. 1983), regime estável dentro das faixas
-normais de referência, e instrumentação de desempenho do solver.
+normais de referência, instrumentação de desempenho do solver, e (Fase 2)
+igualdade de SV/DC entre VE e VD no circuito fechado e resposta da MSFP a
+volume estressado/FC.
 
 ## Estrutura do projeto
 
@@ -51,7 +61,7 @@ src/
   core/            núcleo de simulação puro — sem React/DOM, testável em
                     Node isolado (params.ts, units.ts, chambers.ts,
                     valves.ts, circulation.ts, integrator.ts, state.ts,
-                    simulation.ts, metrics.ts, __tests__/)
+                    simulation.ts, metrics.ts, guyton.ts, __tests__/)
   worker/          Web Worker do solver — laço de integração desacoplado
                     do render, publica para a UI via postMessage/
                     ArrayBuffer transferível (protocol.ts, simWorker.ts)

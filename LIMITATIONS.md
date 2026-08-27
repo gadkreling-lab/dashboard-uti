@@ -9,13 +9,8 @@ original deste arquivo.
 > **Disclaimer.** Ferramenta educacional. Não validada para decisão clínica
 > em pacientes individuais.
 
-## Escopo ainda não implementado (fases futuras, não são "erros" da Fase 1)
+## Escopo ainda não implementado (fases futuras, não são "erros" da Fase 1/2)
 
-- **Átrios, VD, circulação pulmonar, compartimento venoso completo, volume
-  estressado/não-estressado explícito** — Fase 2. A Fase 1 usa um
-  reservatório venoso simplificado (`CvSimplificado`) só para fechar o
-  circuito localmente; ele **não representa volemia real** nem a
-  distinção estressado/não-estressado documentada em `MODEL.md` Seção 3.4.
 - **Interdependência ventricular (septo de 3 paredes) e pericárdio** —
   Fase 3. Isso importa mais do que pode parecer: a literatura primária lida
   para este projeto (Glantz & Parmley 1978; Pak et al. 1996 — ver
@@ -40,6 +35,21 @@ original deste arquivo.
   `V0d`) é a única representação usada pelo solver em todas as fases.
 - **PVA, MVO2, eficiência mecânica completos, presets clínicos, exportação
   PNG/CSV** — Fase 4/5.
+- **Painel de UI do diagrama de Guyton e teste automatizado de consistência
+  do cruzamento das curvas** — as funções de varredura de PVC clampada
+  (`sweepVenousReturnCurve`, `sweepCardiacFunctionCurve`,
+  `findGuytonCrossing`, `src/core/guyton.ts`) foram implementadas na Fase 2
+  conforme `MODEL.md` 3.5, mas **não há ainda** um teste automatizado
+  comparando o ponto de cruzamento das curvas varridas com o ponto de
+  operação da simulação em malha fechada (o "teste de consistência" que o
+  próprio `MODEL.md` 3.5 pede), nem um painel visual do diagrama na UI —
+  atualmente só a MSFP (algébrica e por parada virtual) tem teste e é
+  exposta. Fica como a maior fragilidade em aberto desta entrega da Fase 2.
+- **Perda de sincronismo AV / fibrilação atrial como modo dedicado** —
+  `MODEL.md` 1.5 descreve uma alternativa mais realista (`Ees_atrial` cai
+  para um residual, sem pico sincronizado) para além de simplesmente zerar
+  o `avDelay`; essa alternativa não foi implementada — fica para quando o
+  simulador tratar arritmias explicitamente.
 
 ## Simplificações deliberadas do formalismo (relevantes em qualquer fase)
 
@@ -76,14 +86,27 @@ original deste arquivo.
   1979; Suga/Hayashi/Shirahata 1981) e são rotuladas na UI como
   "calibração didática, não quantitativa" — o valor absoluto de MVO2 em mL
   O2/min não deve ser lido como medida de um paciente real.
-- **Reservatório venoso simplificado da Fase 1 não é volemia real.** O
-  volume total do circuito local (VE + Windkessel + reservatório) foi
-  calibrado empiricamente para que PAS/PAD/DC/EF caiam nas faixas normais
-  — não representa os ~5000 mL de volume sanguíneo real (esse conceito só
-  existe a partir da Fase 2, com volume estressado/não-estressado
-  explícito).
+- **Volume circulante do circuito de 8 compartimentos (Fase 2) não é a
+  volemia anatômica completa.** Total = 3600 mL (soma dos 8 compartimentos
+  no estado inicial, conservado por construção — ver `MODEL.md` 7.2, nota
+  de calibração), calibrado empiricamente para que PAS/PAD/PAM/DC/EF de
+  ambos os lados caiam nas faixas normais — não representa os ~5000 mL de
+  volume sanguíneo real de um adulto. Mesma simplificação já assumida (e já
+  documentada aqui) desde o reservatório simplificado da Fase 1; só o
+  número mudou de forma, não o princípio.
+- **PCP (proxy) fica abaixo da faixa clínica normal nos defaults da Fase 2.**
+  Pressão venosa pulmonar média em regime estável ≈ 4,2 mmHg, abaixo do
+  intervalo de PCWP normal costumeiro (6–12 mmHg) — ver nota de calibração
+  em `MODEL.md` 7.2. Não foi forçado para dentro da faixa porque os
+  compartimentos são acoplados: reduzir `pvUnstressedBase` o bastante para
+  subir a PCP também empurra PAS/PAD/DC para fora das respectivas faixas de
+  referência simultaneamente. Registrado como fragilidade de calibração em
+  aberto, não corrigido às cegas — um recalibração mais fina (possivelmente
+  também ajustando `Cpv`/`RpPulm` juntos, não isoladamente) fica para uma
+  fase futura ou para quando houver mais pressão de uso real sobre esse
+  número específico.
 
-## Fragilidade numérica conhecida (Fase 1)
+## Fragilidade numérica conhecida
 
 O caminho da **válvula aórtica** tem `Zc` em série, que atua como um piso
 natural de resistência mesmo quando `R_forward→0` — testado explicitamente
@@ -95,6 +118,13 @@ detecta e reporta o problema de forma estruturada — não silenciosamente.
 Isso **não ocorre com os sliders na faixa documentada** (a UI não permite
 valores fora de `min`/`max`), mas é uma fragilidade a ter em mente ao
 calibrar presets futuros que envolvam resistência valvar muito baixa.
+
+**Fase 2:** o Windkessel pulmonar de 2 elementos (`MODEL.md` 3.3) não tem
+`Zc` — logo a **válvula pulmonar**, como a mitral, também não tem elemento
+em série protegendo-a de `R_forward→0` extremo. Não coberto ainda por um
+teste dedicado análogo a `instability.test.ts` (que hoje só exercita
+mitral/aórtica); mesma ressalva de "não ocorre dentro da faixa documentada
+dos sliders" se aplica.
 
 ## Fora de escopo em qualquer fase deste projeto (limitações estruturais do formalismo de parâmetros concentrados)
 

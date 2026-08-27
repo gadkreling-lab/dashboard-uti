@@ -3,7 +3,7 @@
  * integração do worker (ARCHITECTURE.md Seção 3) — lê o ring buffer
  * diretamente de uma ref, nunca dispara re-render do React por frame.
  * Também mede fps (ARCHITECTURE.md Seção 6/8 — contador de desempenho
- * visível na UI).
+ * visível na UI). Fase 2: desenha os dois loops P-V (VE e VD).
  */
 
 import { useEffect, useRef, useState } from "react";
@@ -15,7 +15,8 @@ import type { RingBuffer } from "../render/ringBuffer.ts";
 export function useRenderLoop(
   ringRef: React.RefObject<RingBuffer>,
   paramsRef: React.RefObject<SimParams>,
-  pvCanvasRef: React.RefObject<HTMLCanvasElement | null>,
+  pvVeCanvasRef: React.RefObject<HTMLCanvasElement | null>,
+  pvVdCanvasRef: React.RefObject<HTMLCanvasElement | null>,
   tracesCanvasRef: React.RefObject<HTMLCanvasElement | null>,
 ) {
   const [fps, setFps] = useState(0);
@@ -26,25 +27,42 @@ export function useRenderLoop(
     let rafId: number;
 
     function frame(now: number) {
-      const pvCanvas = pvCanvasRef.current;
+      const pvVeCanvas = pvVeCanvasRef.current;
+      const pvVdCanvas = pvVdCanvasRef.current;
       const tracesCanvas = tracesCanvasRef.current;
       const ring = ringRef.current;
       const params = paramsRef.current;
 
-      if (pvCanvas && ring && params) {
-        const ctx = pvCanvas.getContext("2d");
-        if (ctx) {
-          const samplesPerCycle = Math.round(
-            (60 / params.heartRate) / 0.0003,
-          );
-          drawPvLoop(
-            ctx,
-            pvCanvas.width,
-            pvCanvas.height,
-            ring,
-            params,
-            samplesPerCycle,
-          );
+      if (ring && params) {
+        const samplesPerCycle = Math.round((60 / params.heartRate) / 0.0003);
+
+        if (pvVeCanvas) {
+          const ctx = pvVeCanvas.getContext("2d");
+          if (ctx) {
+            drawPvLoop(
+              ctx,
+              pvVeCanvas.width,
+              pvVeCanvas.height,
+              ring,
+              params,
+              samplesPerCycle,
+              "VE",
+            );
+          }
+        }
+        if (pvVdCanvas) {
+          const ctx = pvVdCanvas.getContext("2d");
+          if (ctx) {
+            drawPvLoop(
+              ctx,
+              pvVdCanvas.width,
+              pvVdCanvas.height,
+              ring,
+              params,
+              samplesPerCycle,
+              "VD",
+            );
+          }
         }
       }
       if (tracesCanvas && ring) {
@@ -66,7 +84,7 @@ export function useRenderLoop(
 
     rafId = requestAnimationFrame(frame);
     return () => cancelAnimationFrame(rafId);
-  }, [ringRef, paramsRef, pvCanvasRef, tracesCanvasRef]);
+  }, [ringRef, paramsRef, pvVeCanvasRef, pvVdCanvasRef, tracesCanvasRef]);
 
   return fps;
 }

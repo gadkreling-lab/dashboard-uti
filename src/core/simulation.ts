@@ -16,7 +16,7 @@ import { dtIntegration, volumeDriftThreshold, type SimParams } from "./params.ts
 import {
   cloneState,
   createInitialState,
-  IDX_V_VEN,
+  IDX_V_SV,
   totalVolume,
   type StateVector,
 } from "./state.ts";
@@ -77,8 +77,8 @@ export function advanceSimulation(
   return { stable: true };
 }
 
-/** Injeta volume instantaneamente no reservatório venoso simplificado (bolus de fluido). */
+/** Injeta volume instantaneamente no compartimento venoso sistêmico (bolus de fluido). */
 export function injectVolume(sim: Simulation, mlAmount: mL): void {
-  sim.state[IDX_V_VEN] += mlAmount;
+  sim.state[IDX_V_SV] += mlAmount;
   sim.initialTotalVolume += mlAmount;
 }

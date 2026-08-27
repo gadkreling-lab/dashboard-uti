@@ -219,6 +219,58 @@ Os demais testes da Seção 7 do prompt (SV VE=VD, insuficiências valvares, tam
 Pth/PEEP, MSFP) precisam de estruturas que só existem a partir da Fase 2/3/4 e ficam
 documentados no `MODEL.md` para quando chegar a hora.
 
+### Fase 2 (entregue) — circuito fechado completo
+
+**Modelo físico ativo (além de tudo da Fase 1):**
+- 4 câmaras: VD, AE, AD com a mesma formulação TVE do VE (`chambers.ts`
+  generalizado); átrios com offset de fase `avDelay` sobre o mesmo gerador
+  `e(t)` (`phaseAdvance` em `ActivationParams`).
+- 4 válvulas: tricúspide e pulmonar somam-se à mitral/aórtica já existentes
+  (mesmo diodo-resistivo).
+- Windkessel sistêmico de 3 elementos (inalterado) + Windkessel pulmonar de
+  **2 elementos** (`RpPulm`, `CaPulm`, sem `Zc` próprio — decisão registrada
+  em `MODEL.md` 3.3).
+- Compartimentos venosos sistêmico (`V_sv`, `Csv`) e pulmonar (`V_pv`,
+  `Cpv`) com volume estressado/não-estressado explícito e slider único de
+  tônus venoso (`venousTone`) aplicado aos dois.
+- `guyton.ts`: MSFP algébrica (`computeMsfpAlgebraic`, O(1), usada para o
+  teste de resposta a volume estressado) e MSFP por "parada virtual"
+  (`measureMsfpVirtualStop`, zera `Ees` dos ventrículos e deixa relaxar);
+  varredura de PVC clampada para as curvas de retorno venoso e função
+  cardíaca (`sweepVenousReturnCurve`/`sweepCardiacFunctionCurve`) e
+  cruzamento por interpolação (`findGuytonCrossing`) — **sem** teste
+  automatizado de consistência contra o ponto de operação em malha fechada
+  e **sem** painel de UI ainda (maior fragilidade em aberto desta entrega,
+  ver `MODEL.md` 3.5 e o resumo de entrega no fim da fase).
+- Estado: `STATE_SIZE=8` (`V_VE, V_VD, V_AE, V_AD, V_ao, V_sv, V_pa, V_pv`,
+  ordem igual à documentada em `MODEL.md` 5.1).
+
+**UI da Fase 2 (além de tudo da Fase 1):**
+- Segundo painel de loop P-V (VD), reaproveitando `drawPvLoop` generalizado
+  por um seletor de câmara (`"VE" | "VD"`).
+- Painel de métricas estendido: SV/EF/DC do VD, PAP sistólica/diastólica/
+  média, PVC, PCP (proxy).
+- Sliders novos: `Ees_VD`, `RpPulm`, `venousTone`, `avDelay`. **Não
+  adicionados ainda:** sliders de contratilidade atrial isolada
+  (`Ees_AE`/`Ees_AD`) e de complacência pulmonar (`CaPulm`) — parâmetros
+  existem em `params.ts` e são ajustáveis programaticamente, só não têm
+  slider dedicado nesta entrega.
+- Traçados de tempo: ainda só `P_VE(t)`/`P_ao(t)` (mesmo escopo da Fase 1) —
+  `P_VD(t)`/PAP/PVC/`e(t)` como traçados adicionais ficam para quando o
+  painel de traçados for revisado (não bloqueante para os requisitos da
+  Fase 2).
+
+**Testes da Fase 2 (`closedLoopFase2.test.ts`, além da suíte da Fase 1
+recalibrada para o circuito de 8 compartimentos):**
+- `SV_VE ≈ SV_VD` e `DC_VE ≈ DC_VD` em regime estável, tolerância <1%.
+- MSFP algébrica aumenta com tônus venoso e com bolus de volume.
+- MSFP por parada virtual varia <20% entre FC=60 e FC=110 (a algébrica lida
+  direto de um instante do coração batendo varia ~20%+ mais — investigado e
+  documentado em `MODEL.md` 3.4/Nota de calibração como artefato de
+  definição, não de física; por isso a versão "que importa" para reportar é
+  a dinâmica).
+- MSFP por parada virtual cai na faixa clássica (~4–15 mmHg).
+
 ## 8. Riscos e mitigação (desempenho no MacBook Air i5 dual-core)
 
 - **Risco:** RK4 a 0,2 ms de passo com 2 ciclos/s exige ~1,7M-4,2M passos/s conforme o

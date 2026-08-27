@@ -12,7 +12,7 @@ import {
   createCycleMetricsTracker,
   updateCycleMetricsTracker,
 } from "../metrics.ts";
-import { IDX_V_VE } from "../state.ts";
+import { IDX_V_VD, IDX_V_VE } from "../state.ts";
 import { steadyBeatMetrics } from "./testHelpers.ts";
 
 describe("CycleMetricsTracker", () => {
@@ -37,6 +37,10 @@ describe("CycleMetricsTracker", () => {
         q.pVe,
         q.pAo,
         params.heartRate,
+        sim.state[IDX_V_VD],
+        q.pPa,
+        q.pSv,
+        q.pPv,
       );
     }
 

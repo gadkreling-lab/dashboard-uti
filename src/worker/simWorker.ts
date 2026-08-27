@@ -17,7 +17,7 @@ import {
   stepSimulation,
   type Simulation,
 } from "../core/simulation.ts";
-import { IDX_V_VE } from "../core/state.ts";
+import { IDX_V_VD, IDX_V_VE } from "../core/state.ts";
 import {
   frameBufferLength,
   HEADER_SIZE,
@@ -79,6 +79,8 @@ function applyParams(payload: Partial<SimParams>): void {
 const sampleVVe = new Float32Array(SAMPLE_CAPACITY);
 const samplePVe = new Float32Array(SAMPLE_CAPACITY);
 const samplePAo = new Float32Array(SAMPLE_CAPACITY);
+const sampleVVd = new Float32Array(SAMPLE_CAPACITY);
+const samplePVd = new Float32Array(SAMPLE_CAPACITY);
 let sampleT0: number | null = null;
 
 function recordSample(): void {
@@ -88,6 +90,8 @@ function recordSample(): void {
   sampleVVe[sampleWrite] = sim.state[IDX_V_VE];
   samplePVe[sampleWrite] = q.pVe;
   samplePAo[sampleWrite] = q.pAo;
+  sampleVVd[sampleWrite] = sim.state[IDX_V_VD];
+  samplePVd[sampleWrite] = q.pVd;
   sampleWrite++;
 
   const period = 60 / sim.params.heartRate;
@@ -99,6 +103,10 @@ function recordSample(): void {
     q.pVe,
     q.pAo,
     sim.params.heartRate,
+    sim.state[IDX_V_VD],
+    q.pPa,
+    q.pSv,
+    q.pPv,
   );
 }
 
@@ -123,6 +131,14 @@ function flush(): void {
     m?.edv ?? Number.NaN,
     m?.esv ?? Number.NaN,
     stepTimeCount > 0 ? stepTimeAccumulatedUs / stepTimeCount : Number.NaN,
+    m?.svVd ?? Number.NaN,
+    m?.efVd ?? Number.NaN,
+    m?.coVd ?? Number.NaN,
+    m?.pasP ?? Number.NaN,
+    m?.padP ?? Number.NaN,
+    m?.pamP ?? Number.NaN,
+    m?.pvc ?? Number.NaN,
+    m?.pcp ?? Number.NaN,
   ];
   for (let i = 0; i < METRICS_COUNT; i++) {
     view[HEADER_SIZE + i] = metricsValues[i];
@@ -132,6 +148,8 @@ function flush(): void {
   view.set(sampleVVe.subarray(0, sampleWrite), base);
   view.set(samplePVe.subarray(0, sampleWrite), base + sampleWrite);
   view.set(samplePAo.subarray(0, sampleWrite), base + 2 * sampleWrite);
+  view.set(sampleVVd.subarray(0, sampleWrite), base + 3 * sampleWrite);
+  view.set(samplePVd.subarray(0, sampleWrite), base + 4 * sampleWrite);
 
   const msg: WorkerToMainMessage = { type: "frame", buffer };
   postMessage(msg, [buffer]);

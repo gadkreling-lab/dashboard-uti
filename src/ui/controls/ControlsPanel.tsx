@@ -1,18 +1,24 @@
 /**
  * Sliders da Fase 1 (ARCHITECTURE.md Seção 7): Ees_VE, EDPVR (P0_VE,
- * λ_VE), Rp, Ca, FC. Os demais grupos de controle do prompt original
- * (válvulas, pericárdio, ventilação etc.) entram nas fases que os ativam.
+ * λ_VE), Rp, Ca, FC. Fase 2 acrescenta: contratilidade do VD, pós-carga
+ * pulmonar (RpPulm), tônus venoso (venoconstrição) e atraso AV. Os demais
+ * grupos de controle do prompt original (válvulas, pericárdio, ventilação
+ * etc.) entram nas fases que os ativam.
  */
 
 import { useState } from "react";
 import {
+  avDelay,
   Ca,
+  Ees_VD,
   Ees_VE,
   heartRate,
   lambda_VE,
   P0_VE,
   Rp,
+  RpPulm,
   type SimParams,
+  venousTone,
 } from "../../core/params.ts";
 import { Slider } from "./Slider.tsx";
 
@@ -28,6 +34,10 @@ export function ControlsPanel({ onChange, onBolus }: ControlsPanelProps) {
   const [rp, setRp] = useState(Rp.default);
   const [ca, setCa] = useState(Ca.default);
   const [hr, setHr] = useState(heartRate.default);
+  const [eesVd, setEesVd] = useState(Ees_VD.default);
+  const [rpPulm, setRpPulm] = useState(RpPulm.default);
+  const [tone, setTone] = useState(venousTone.default);
+  const [avd, setAvd] = useState(avDelay.default);
 
   return (
     <section className="panel controls-panel">
@@ -126,6 +136,62 @@ export function ControlsPanel({ onChange, onBolus }: ControlsPanelProps) {
         <button type="button" onClick={() => onBolus(150)}>
           Bolus de fluido (+150 mL)
         </button>
+      </fieldset>
+
+      <fieldset>
+        <legend>Ventrículo direito / circulação pulmonar</legend>
+        <Slider
+          label="Ees (VD)"
+          value={eesVd}
+          min={Ees_VD.min}
+          max={Ees_VD.max}
+          step={0.02}
+          unit={Ees_VD.unit}
+          onChange={(v) => {
+            setEesVd(v);
+            onChange({ Ees_VD: v });
+          }}
+        />
+        <Slider
+          label="RVP (RpPulm)"
+          value={rpPulm}
+          min={RpPulm.min}
+          max={RpPulm.max}
+          step={0.01}
+          unit={RpPulm.unit}
+          onChange={(v) => {
+            setRpPulm(v);
+            onChange({ RpPulm: v });
+          }}
+        />
+      </fieldset>
+
+      <fieldset>
+        <legend>Tônus venoso / condução AV</legend>
+        <Slider
+          label="Venoconstrição"
+          value={tone}
+          min={venousTone.min}
+          max={venousTone.max}
+          step={0.05}
+          unit={venousTone.unit}
+          onChange={(v) => {
+            setTone(v);
+            onChange({ venousTone: v });
+          }}
+        />
+        <Slider
+          label="Atraso AV"
+          value={avd}
+          min={avDelay.min}
+          max={avDelay.max}
+          step={0.01}
+          unit={avDelay.unit}
+          onChange={(v) => {
+            setAvd(v);
+            onChange({ avDelay: v });
+          }}
+        />
       </fieldset>
     </section>
   );
