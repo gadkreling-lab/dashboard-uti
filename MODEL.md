@@ -134,6 +134,35 @@ Exponencial, forma padrão desde Suga/Sagawa. `P0` (mmHg) é um fator de escala,
 referência (câmara "descarregada"). Quanto maior `λ`, mais rígida a câmara (fenótipo
 HFpEF).
 
+**Esclarecimento conceitual importante (Glantz & Parmley 1978, ver referência
+completa mais abaixo e na Seção 4.3):** `λ` **não é uma propriedade pura do músculo
+cardíaco** — é uma rigidez **de câmara**, que mistura a elasticidade intrínseca da
+parede com a geometria (razão espessura de parede/raio da câmara). Os autores
+mostram, com um modelo mecânico derivado de primeiros princípios (câmara esférica de
+casca fina), que hipertrofia leve (↑ espessura de parede, `η=h/r`) desloca a curva
+P-V para cima/esquerda **mesmo sem nenhuma mudança na elasticidade intrínseca do
+músculo**, e dilatação (↑ tamanho de repouso da câmara) achata e desloca a curva para
+a direita, também sem mudança de elasticidade. Isso é consistente com — e explica —
+por que nosso `λ` (um parâmetro único, de câmara) já é a forma correta de
+representação para um simulador de parâmetros concentrados: não tentamos separar
+"rigidez do músculo" de "geometria da câmara" como duas grandezas independentes,
+porque a literatura clínica também não faz essa distinção ao medir EDPVR num
+paciente — `λ` deve ser lido e documentado na UI como "rigidez diastólica da câmara",
+não como "rigidez do músculo", para não sugerir uma precisão mecanística que o modelo
+não tem.
+
+**Nota de honestidade sobre a robustez de qualquer "índice de rigidez" clínico:** o
+mesmo artigo mostra, com dados de cães, que qualquer parâmetro de rigidez calculado
+a partir de um segmento curto da curva diastólica (`dP/dV`, `P/V`, o próprio `λ` de
+um ajuste exponencial, entre outros) **varia significativamente conforme qual parte
+da curva é usada no ajuste** — não é um número estável e único por coração. Isso não
+invalida nosso uso de `λ` como parâmetro **gerador** dentro do solver (aqui `Ped(V)`
+é a curva-verdade que definimos, não algo ajustado de dados ruidosos), mas é uma
+ressalva importante para qualquer funcionalidade futura de "estimar o `λ` do seu
+paciente a partir deste loop" — esse tipo de estimativa clínica real é
+sabidamente instável, e a UI deveria comunicar essa incerteza, não apresentar um
+único número como se fosse preciso.
+
 **Calibração humana direta (Zile, Baicu, Gaasch. "Diastolic Heart Failure —
 Abnormalities in Active Relaxation and Passive Stiffness of the Left Ventricle."
 N Engl J Med. 2004;350:1953-1959, lido integralmente):** este é um estudo clínico
@@ -151,7 +180,24 @@ mesma família da nossa `Ped`, sem o termo `V0d`/`−1`) em humanos. Números ex
 - `τ` (constante de relaxamento isovolumétrico, método de Weiss): **35±10 ms**
   controles vs. **59±14 ms** HFpEF — vira o default/faixa de referência de `τ` na
   Seção 7.1 (que antes só tinha `τ` como métrica derivada, sem faixa de calibração
-  citada).
+  citada). **Faixa ampliada após conferir outra fonte** (Bastos, Burkhoff et al.
+  "Invasive left ventricle pressure–volume analysis: overview and practical clinical
+  implications." Eur Heart J. 2020;41(12):1286-1297, lido nas primeiras 6 páginas):
+  essa revisão cita `τ` normal como **~20–30 ms**, relaxamento prejudicado
+  **70–100 ms** — valores mais baixos que Zile 2004/Pak 1996. A faixa de referência
+  de `τ` no simulador (Seção 7.1) deve refletir essa variabilidade real entre fontes
+  (método de medida, população, espécie) em vez de um único par de números: uso
+  **20–100 ms** como faixa ampla, com ~35–50 ms como região "normal" central.
+
+**Limitação documentada — sucção diastólica precoce não capturada:** a mesma revisão
+(Bastos/Burkhoff 2020, Fig. 3C) descreve que, em enchimento sob recolhimento elástico
+(ex. VE pequeno/hipovolêmico, estenose mitral), a pressão pode cair **abaixo de
+zero** logo após a abertura da valva mitral — sucção diastólica ativa que intensifica
+o enchimento inicial — efeito que é atenuado/ausente em HFrEF/HFpEF com pressões de
+enchimento altas. Nossa `Ped(V)` exponencial simples não produz pressão negativa
+nessa faixa de volume (fica positiva ou perto de zero por construção); isso é uma
+simplificação documentada, não um bug — vai para `LIMITATIONS.md` junto com os outros
+efeitos de enchimento ativo que o modelo não captura.
 
 **Nota importante sobre pressão "medida" vs. "corrigida" na diástole precoce —
 relevante para a fidelidade do nosso `e(t)`:** o estudo mostra que a pressão
@@ -547,6 +593,47 @@ sintetiza exatamente esse ponto, lida na íntegra nas primeiras páginas: efici�
 energética máxima exige `Ea` casado com `Ees`; sem esse casamento, mais energia é
 gasta sem gerar trabalho mecânico útil.)
 
+**Faixa normal humana consolidada de `Ea/Ees` (após conferir mais 2 fontes):**
+Chantler, Lakatta, Najjar. "Arterial-ventricular coupling: mechanistic insights into
+cardiovascular performance at rest and during exercise." J Appl Physiol.
+2008;105:1342-1351 (lido integralmente) reporta `Ea/Ees = 1,0±0,36` em repouso,
+homens e mulheres saudáveis pooled (`Ea=2,2±0,8`, `Ees=2,3±1,0 mmHg/mL`); Bastos,
+Burkhoff et al. Eur Heart J. 2020;41:1286-1297 (lido nas primeiras 6 páginas) cita
+"`Ea/Ees` varia ao redor de 0,6 em humanos" como a faixa normal de referência
+clínica. **Não trato isso como contradição** — é a mesma variabilidade
+metodológica/populacional que já vínhamos documentando para outros parâmetros
+(técnica de medida, faixa etária da amostra); mantenho a faixa ampla já citada
+(~0,6–1,2) como a referência primária do simulador, agora apoiada por três fontes
+independentes (Burkhoff/Sagawa original, Chantler 2008, Bastos 2020) em vez de uma
+só. Também útil para presets futuros (Fase 4, Chantler 2008 Tabela 1): IC sistólica
+eleva `Ea/Ees` até 3-4× o normal (dessincronia franca); exercício fisiológico normal
+**reduz** `Ea/Ees` para ~0,3 (contratilidade sobe desproporcionalmente mais que a
+carga arterial) — relevante para o futuro "modo exercício"/estresse do simulador.
+
+**Ressalva conceitual importante sobre o que `Ea` representa clinicamente (Jozwiak,
+Millasseau, Richard, Monnet, Chemla et al. "Validation and Critical Evaluation of the
+Effective Arterial Elastance in Critically Ill Patients." Crit Care Med.
+2019;47:e317-e324, lido integralmente):** este estudo em pacientes de UTI reais
+mostra algo conceitualmente importante — **`Ea` não deve ser tratado como sinônimo
+de "pós-carga"**, apesar de ser comumente apresentado assim. Em 30 pacientes
+ventilados, um bolus de 500 mL salina **aumentou** a pressão tele-sistólica (`Pes`,
+o índice clássico de pós-carga na visão "cardiocêntrica") mas **não mudou** (ou
+reduziu) `Ea`, porque o SV subiu o suficiente para compensar no denominador — a taxa
+de concordância direcional entre `ΔEa` e `ΔPes` foi de apenas 57% (praticamente
+acaso, `κ=0,18`). Isso acontece porque `Ea` está matematicamente muito acoplado à
+RVS (`r=0,89` neste estudo) e ao próprio SV, não é uma medida "pura" de pós-carga
+independente de pré-carga/débito. **Implicação para a UI do simulador:** vamos
+rotular `Ea` explicitamente como **"elastância arterial efetiva / índice de
+acoplamento V-A"**, não como "pós-carga" — a pós-carga propriamente dita continua
+sendo melhor representada por `Pes`/PAS (já no painel de métricas) e por `Rp`
+diretamente. `Ea` é o índice certo para a razão de acoplamento com `Ees` e para a
+energética (Seção 6), não um substituto de `Rp`/`Pes` como "afterload". Essa
+distinção evita um erro conceitual comum na literatura clínica que citamos.
+Complementarmente, o mesmo estudo valida `Ea ≈ 0,9×PAS_femoral/SV` como estimativa
+de beira-leito (com PAS **femoral**, não radial — a amplificação de pressão sistólica
+do centro para a periferia é menor no fêmur, viés médio +8% vs. até +25% no radial),
+e dá um valor humano de referência em UTI: `Ea = 1,73±0,62 mmHg/mL`.
+
 **Validação em humanos (não só cão) — Kelly, Ting, Yang, Liu, Maughan, Chang, Kass.
 "Effective Arterial Elastance as Index of Arterial Vascular Load in Humans."
 Circulation. 1992;86:513-521, lido integralmente):** esse é o artigo que estende o
@@ -613,6 +700,40 @@ elastâncias/septo mais citado neste contexto); Beyar R, Dong SJ, Smith ER, et a
 "Ventricular interaction and septal deformation: a model compensating for
 material property changes." Am J Physiol. 1993.
 
+**Confirmação importante da prioridade da Fase 3 (Glantz & Parmley. "Factors which
+affect the diastolic pressure-volume curve." Circ Res. 1978;42(2):171-180, lido
+integralmente):** esta é uma revisão clássica que testa sistematicamente **5
+mecanismos candidatos** para deslocamentos agudos (batimento a batimento) da curva
+diastólica P-V — geometria (hipertrofia/dilatação), elasticidade muscular,
+relaxamento incompleto, engurgitamento coronariano, e **interação
+ventricular/pericárdio** — contra dados experimentais de múltiplos grupos
+independentes. Conclusão dos autores: **relaxamento incompleto e engurgitamento
+coronariano não são mecanismos significativos** para deslocamentos agudos (extensas
+evidências experimentais contrárias, inclusive medindo relaxamento completo por
+volta do fim da diástole mesmo em isquemia); mudanças de elasticidade muscular são
+importantes só em mudanças **crônicas** (fibrose pós-infarto, semanas); geometria
+(hipertrofia/dilatação) também é um mecanismo **crônico**, não agudo. **A
+interação ventricular direita-esquerda mediada pelo septo, amplificada pela restrição
+pericárdica, é identificada como o mecanismo dominante para deslocamentos agudos e
+reversíveis da curva diastólica** — confirmado por múltiplos grupos independentes com
+técnicas diferentes (Bemis, Elzinga, Santamore, Taylor, Laks, todos citados no
+artigo). Isso **confirma diretamente, com evidência experimental convergente e
+anterior a qualquer um dos modelos computacionais que citamos**, que a arquitetura da
+Fase 3 (septo de 3 paredes + pericárdio) está mirando exatamente o mecanismo certo —
+não é um refinamento incremental, é *o* mecanismo dominante segundo essa literatura.
+**Calibração quantitativa útil:** Spotnitz & Kaiser (citado no artigo) mediram que
+remover o pericárdio **reduz a rigidez aparente da curva P-V do VE por
+aproximadamente metade** — dá uma magnitude alvo concreta para calibrar `P0p`/`λp`
+na Fase 3 (a contribuição pericárdica deve ser da mesma ordem de grandeza que a
+contribuição miocárdica intrínseca, não um efeito pequeno).
+
+**Implicação direta para `LIMITATIONS.md`:** como as Fases 1–2 ainda não têm
+septo/pericárdio, o simulador **não reproduzirá deslocamentos agudos e reversíveis
+da curva diastólica** em resposta a mudanças isoladas de carga do VD (ex.: bolus de
+fluido, PEEP alto, embolia pulmonar aguda) até a Fase 3 — é exatamente o mesmo ponto
+já registrado a partir do Pak et al. 1996 no lote anterior, agora com uma segunda
+fonte, mais antiga e mais sistemática, confirmando que não é um efeito de nicho.
+
 ### 4.3 Pericárdio
 
 ```
@@ -622,11 +743,14 @@ somada às pressões transmurais de todas as quatro câmaras (o pericárdio envo
 coração inteiro, não uma câmara isolada — `V_cardíaco_total` é a soma dos volumes das
 quatro câmaras + septo). É o mecanismo de tamponamento e de equalização diastólica
 (quando `P_peri` domina, todas as pressões diastólicas convergem para valores
-próximos).
+próximos). Ver a nota de calibração acima (Spotnitz & Kaiser, via Glantz & Parmley
+1978): a contribuição pericárdica normal já é ~50% da rigidez diastólica aparente
+total, não um efeito marginal — importante para não subestimar `P0p`/`λp` default.
 
 **Fonte:** formalismo padrão de restrição pericárdica em modelos de câmara variável no
 tempo (mesma família funcional da EDPVR, aplicada ao saco pericárdico) — usado em
-Burkhoff/HARVI e descrito em Deranged Physiology, "Cardiac tamponade".
+Burkhoff/HARVI e descrito em Deranged Physiology, "Cardiac tamponade"; Glantz &
+Parmley. Circ Res. 1978;42(2):171-180 (lido integralmente, ver acima).
 
 ### 4.4 Pressão intratorácica e pressão transmural vs. medida
 
@@ -712,7 +836,7 @@ explicação.
 | PCP | proxy = pressão média do AE (aproximação clínica padrão de "capilar pulmonar em cunha" por pressão atrial esquerda, válida na ausência de doença valvar mitral/pulmonar significativa — limitação documentada) |
 | PAP | pressão no compartimento arterial pulmonar |
 | EDP | `Ped(EDV)` do VE (pressão diastólica final) |
-| Ees, Ea, Ea/Ees | ver Seções 1.2 e 4.1 |
+| Ees, Ea, Ea/Ees | ver Seções 1.2 e 4.1. **`Ea` é rotulado na UI como "elastância arterial efetiva / acoplamento V-A", nunca como "pós-carga"** — pós-carga já é representada por `Pes`/PAS e por `Rp` diretamente (ver ressalva em 4.1, Jozwiak et al. 2019) |
 | SW (trabalho sistólico) | área do loop PV fechado = `∮ P dV` |
 | PVA | `SW + PE`, `PE` = energia potencial = área do triângulo entre a reta ESPVR, a EDPVR e a vertical no ponto tele-sistólico (região abaixo da ESPVR e acima da EDPVR, à esquerda do ponto tele-sistólico) |
 | MVO2 | `a·PVA + b` (2 parâmetros, forma primária estabelecida por regressão — Suga/Hayashi/Shirahata 1981); decomposição opcional de `b` em termo basal + termo dependente de contratilidade fica atrás de flag pedagógica — ver nota abaixo |
@@ -771,6 +895,30 @@ pontos que isso reforça:
   `b = 0,017 mL O2/batimento` (média simples dos dois interceptos replicados, 0,015 e
   0,019 — ambos próximos, sem motivo para preferir um a outro). Isso substitui os
   valores do parágrafo anterior como default final na Seção 7.3.
+
+**Tensão real na literatura sobre a decomposição de 3 termos (registrada, não
+resolvida por mim escolhendo um lado):** Bastos, Burkhoff et al. Eur Heart J.
+2020;41:1286-1297 (revisão clínica moderna, lida nas primeiras 6 páginas) mostra,
+na Fig. 4B, exatamente a decomposição de 3 termos que o prompt original pediu —
+MVO2 = metabolismo basal + ciclagem de Ca²⁺ (ambos independentes de PVA, formando o
+intercepto) + desacoplamento actina-miosina (proporcional a PVA) — e afirma no texto
+que "mudanças na contratilidade ventricular geralmente se devem a mudanças na
+ciclagem de cálcio e causam mudanças concomitantes no intercepto da relação
+MVO2-PVA". Isso é **mecanisticamente plausível e é o que revisões/livros-texto
+modernos ensinam**, mas está em tensão direta com o que as duas fontes primárias que
+citei acima (Khalafbeigui 1979, Suga/Hayashi/Shirahata 1981) efetivamente **mediram**
+— nenhuma das duas achou correlação estatisticamente significativa entre o
+intercepto e `Ees` num único conjunto de corações com contratilidade fixa. Provável
+explicação de por que não há contradição real: dentro de um único coração com
+background inotrópico estável (o desenho dos dois estudos primários), a variação
+residual do intercepto entre batimentos é dominada por ruído de medida, não pela
+pequena diferença de custo de Ca²⁺ que só aparece ao comparar **entre** estados
+inotrópicos diferentes (como sugere a observação piloto com epinefrina, já citada
+acima). **Decisão mantida:** a forma de 2 parâmetros continua sendo a primária no
+`params.ts` (é o que tem suporte de regressão direto); a decomposição de 3 termos
+continua como flag pedagógica opcional — agora documentada como tendo apoio
+mecanístico moderno razoável (Bastos 2020), só não apoio estatístico direto nos
+dados originais que estabeleceram a relação.
 
 **Duas correções importantes em relação à minha nota anterior (que era mais cautelosa
 do que precisava, mas também simplificava demais em outro ponto):**
@@ -992,44 +1140,77 @@ o texto acima, não só citadas de memória):**
     `Ees_VE` e `λ_VE` por 4 fenótipos (normal/HCM/LVH-HTN/DCM, Seções 1.2/1.3) e do
     achado sobre discordância batimento-único vs. EDPVR passiva verdadeira
     (relevante para `LIMITATIONS.md` e para um futuro preset de HCM).
+11. ✅ Glantz SA, Parmley WW. "Factors which affect the diastolic pressure-volume
+    curve." Circ Res. 1978;42(2):171-180. Fonte da confirmação de que interação
+    ventricular/pericárdio é o mecanismo dominante de deslocamentos agudos da curva
+    diastólica (Seção 4.2/4.3, prioridade da Fase 3), da calibração quantitativa
+    pericárdica (Spotnitz & Kaiser, ~50% da rigidez diastólica aparente), e do
+    esclarecimento de que `λ` é rigidez de câmara, não propriedade pura do músculo
+    (Seção 1.3).
+12. ✅ Chantler PD, Lakatta EG, Najjar SS. "Arterial-ventricular coupling:
+    mechanistic insights into cardiovascular performance at rest and during
+    exercise." J Appl Physiol. 2008;105:1342-1351. Fonte da faixa normal humana
+    consolidada de `Ea/Ees` e dos dados de referência por idade/sexo/hipertensão/IC
+    (Seção 4.1), úteis para presets futuros e um eventual modo de exercício.
+13. ✅ Jozwiak M, Millasseau S, Richard C, Monnet X, Mercado P, Dépret F,
+    Alphonsine JE, Teboul JL, Chemla D. "Validation and Critical Evaluation of the
+    Effective Arterial Elastance in Critically Ill Patients." Crit Care Med.
+    2019;47:e317-e324. Fonte da ressalva conceitual de que `Ea` não deve ser
+    rotulado como "pós-carga" na UI (Seção 4.1/6), validada em pacientes de UTI
+    reais.
+14. ✅ Bastos MB, Burkhoff D, Maly J, Daemen J, den Uil CA, Ameloot K, Lenzen M,
+    Mahfoud F, Zijlstra F, Schreuder JJ, Van Mieghem NM. "Invasive left ventricle
+    pressure–volume analysis: overview and practical clinical implications." Eur
+    Heart J. 2020;41(12):1286-1297. Lido nas primeiras 6 páginas (revisão de 12).
+    Fonte da faixa ampliada de `τ` normal (Seção 1.3), da nota sobre sucção
+    diastólica precoce não capturada pelo modelo (`LIMITATIONS.md`), e da
+    decomposição de 3 termos de MVO2 usada em revisões modernas (Seção 6).
+15. Kass DA, Yamazaki T, Burkhoff D, Maughan WL, Sagawa K. "Determination of left
+    ventricular end-systolic pressure-volume relationships by the conductance
+    (volume) catheter technique." Circulation. 1986;73(3):586-595. Lido nas
+    primeiras 3 páginas — metodologia clássica de medida de ESPVR por cateter de
+    condutância; confirma alta linearidade/reprodutibilidade da ESPVR (r²=0,98) e
+    valores caninos de `Ees`/`V0` consistentes com os já citados (Sagawa 1978,
+    Sunagawa 1983) — sem mudança de conteúdo do modelo, citado por completude.
 
 **Demais referências (citadas por conhecimento de formalismo consolidado; ainda não
 verificadas contra o PDF primário — sinalizadas para revisão à medida que mais artigos
 forem enviados, ou antes do trecho de código correspondente ser escrito):**
 
-11. Suga H, Sagawa K, Shoukas AA. Circ Res. 1973;32:314-322 (formalismo TVE original).
-12. Sagawa K, Maughan L, Suga H, Sunagawa K. *Cardiac Contraction and the
+16. Suga H, Sagawa K, Shoukas AA. Circ Res. 1973;32:314-322 (formalismo TVE original).
+17. Sagawa K, Maughan L, Suga H, Sunagawa K. *Cardiac Contraction and the
     Pressure-Volume Relationship*. Oxford University Press, 1988.
-13. Klotz S, Dickstein ML, Burkhoff D. Nat Protoc. 2007;2(9):2152-2158 (single-beat
+18. Klotz S, Dickstein ML, Burkhoff D. Nat Protoc. 2007;2(9):2152-2158 (single-beat
     EDPVR) — coeficientes de regressão ainda a confirmar contra a fonte antes de
     codificar essa parte.
-14. Klotz S et al. Am J Physiol Heart Circ Physiol. 2006;291:H403-H412.
-15. Stergiopulos N, Meister JJ, Westerhof N — formalização double-Hill de e(t).
-16. Westerhof N, Lambert JW, Noordergraaf A. J Appl Physiol. 1971 (Windkessel).
-17. Westerhof N, Lankhaar JW, Westerhof BE. Med Biol Eng Comput. 2009 (revisão
+19. Klotz S et al. Am J Physiol Heart Circ Physiol. 2006;291:H403-H412.
+20. Stergiopulos N, Meister JJ, Westerhof N — formalização double-Hill de e(t).
+21. Westerhof N, Lambert JW, Noordergraaf A. J Appl Physiol. 1971 (Windkessel).
+22. Westerhof N, Lankhaar JW, Westerhof BE. Med Biol Eng Comput. 2009 (revisão
     Windkessel).
-18. Guyton AC. Physiol Rev. 1955 (curvas de retorno venoso/função cardíaca).
-19. Rothe CF. Physiol Rev. 1983 (capacitância venosa, volume não estressado).
-20. Sunagawa K, Maughan WL, Sagawa K. Circ Res. 1985 (resistência arterial ótima —
+23. Guyton AC. Physiol Rev. 1955 (curvas de retorno venoso/função cardíaca).
+24. Rothe CF. Physiol Rev. 1983 (capacitância venosa, volume não estressado).
+25. Sunagawa K, Maughan WL, Sagawa K. Circ Res. 1985 (resistência arterial ótima —
     artigo irmão do item 4 acima, ainda não lido na íntegra).
-21. Burkhoff D, Sagawa K. Am J Physiol. 1986 (eficiência ventricular).
-22. Santamore WP, Burkhoff D. Am J Physiol. 1991 (interdependência ventricular).
-23. Beyar R, Dong SJ, Smith ER, et al. Am J Physiol. 1993 (modelo de septo).
-24. Kass DA, Beyar R et al. Circulation. 1987 (Ees single-beat clínico).
-25. Deranged Physiology (Alex Yartsev) — capítulos de Cardiovascular System citados
+26. Burkhoff D, Sagawa K. Am J Physiol. 1986 (eficiência ventricular).
+27. Santamore WP, Burkhoff D. Am J Physiol. 1991 (interdependência ventricular).
+28. Beyar R, Dong SJ, Smith ER, et al. Am J Physiol. 1993 (modelo de septo).
+29. Kass DA, Beyar R et al. Circulation. 1987 (Ees single-beat clínico).
+30. Deranged Physiology (Alex Yartsev) — capítulos de Cardiovascular System citados
     ao longo do documento (PV loops, Ees, EDPVR, retorno venoso, interdependência
     ventricular, efeitos da ventilação mecânica). Consultado para calibrar faixas de
     valores e sequência pedagógica; conceitos parafraseados, não copiados.
-26. EMCrit/PulmCrit — episódios com Daniel Burkhoff sobre loops P-V e suporte
+31. EMCrit/PulmCrit — episódios com Daniel Burkhoff sobre loops P-V e suporte
     circulatório mecânico; conteúdo de choque/fluidos/VD. Consultado para calibrar
     a ênfase clínica dos presets (Fase 4) e a lista de "o que intensivista quer ver".
     Conceitos parafraseados.
 
-**Nota de processo:** o item 9 (Pasipoularides 2013) só foi lido parcialmente (5 de
-23 páginas) — reconfirmar se mais detalhe for necessário além da Seção 1.3/D6. Os
-itens 13, 15 e 25–26 serão **reconfirmados via busca web ou PDF primário** no início
-da implementação de cada parte correspondente (curva de Klotz na Fase 2, presets
-clínicos na Fase 4), em vez de agora. Os demais itens não marcados ✅ (11, 12, 14,
-16–24) são formalismo matemático padrão amplamente reproduzido em múltiplas fontes
-secundárias que já verifiquei com confiança suficiente para virar código, e ficarão
-sujeitos a nova conferência se algum dos próximos PDFs anexados os cobrir diretamente.
+**Nota de processo:** o item 9 (Pasipoularides 2013) e o item 14 (Bastos/Burkhoff
+2020) só foram lidos parcialmente — reconfirmar se mais detalhe for necessário além
+do já incorporado. Os itens 18, 20 e 30–31 serão **reconfirmados via busca web ou
+PDF primário** no início da implementação de cada parte correspondente (curva de
+Klotz na Fase 2, presets clínicos na Fase 4), em vez de agora. Os demais itens não
+marcados ✅ (16, 17, 19, 21–29) são formalismo matemático padrão amplamente
+reproduzido em múltiplas fontes secundárias que já verifiquei com confiança
+suficiente para virar código, e ficarão sujeitos a nova conferência se algum dos
+próximos PDFs anexados os cobrir diretamente.
