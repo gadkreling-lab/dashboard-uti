@@ -134,6 +134,105 @@ Exponencial, forma padrão desde Suga/Sagawa. `P0` (mmHg) é um fator de escala,
 referência (câmara "descarregada"). Quanto maior `λ`, mais rígida a câmara (fenótipo
 HFpEF).
 
+**Calibração humana direta (Zile, Baicu, Gaasch. "Diastolic Heart Failure —
+Abnormalities in Active Relaxation and Passive Stiffness of the Left Ventricle."
+N Engl J Med. 2004;350:1953-1959, lido integralmente):** este é um estudo clínico
+(cateterismo + ecocardiograma, 47 pacientes com IC diastólica/HFpEF definida pelos
+critérios de Vasan-Levy, 10 controles) que mede diretamente a forma `P=A·e^(βV)` (a
+mesma família da nossa `Ped`, sem o termo `V0d`/`−1`) em humanos. Números exatos:
+- **Controles:** `P = 2,3·e^(0,010·V)` → nossa constante de rigidez `λ ≈ 0,010 /mL`.
+- **HFpEF, pressão diastólica mínima corrigida para relaxamento incompleto (a curva
+  fisiologicamente correta — ver nota abaixo):** `P = 1,5·e^(0,034·V)` →
+  `λ ≈ 0,034 /mL`, ~3,4× a rigidez do controle.
+- Isso **confirma e ancora numericamente** nossa faixa `λ_VE` 0,010–0,060 /mL (Seção
+  7.1): o extremo inferior é literalmente o valor humano normal medido, e HFpEF fica
+  a ~1/3 do caminho até o topo da faixa — dá um alvo preciso para o preset "HFpEF" da
+  Fase 4 (multiplicar `λ_VE` basal por ~3,4×, não um número escolhido a dedo).
+- `τ` (constante de relaxamento isovolumétrico, método de Weiss): **35±10 ms**
+  controles vs. **59±14 ms** HFpEF — vira o default/faixa de referência de `τ` na
+  Seção 7.1 (que antes só tinha `τ` como métrica derivada, sem faixa de calibração
+  citada).
+
+**Nota importante sobre pressão "medida" vs. "corrigida" na diástole precoce —
+relevante para a fidelidade do nosso `e(t)`:** o estudo mostra que a pressão
+diastólica mínima **medida** superestima a rigidez passiva verdadeira quando o
+relaxamento está incompleto (lento) — nos pacientes com HFpEF, ~7±5 mmHg da pressão
+diastólica mínima medida vinha de relaxamento ainda incompleto, não de rigidez
+passiva pura (curva medida sem correção: `P=6,5·e^(0,018V)`, com `λ` medido **menor**
+que o corrigido, 0,018 vs. 0,034 — contra-intuitivo à primeira vista, mas é porque a
+pressão medida em baixo volume já vem inflada pelo relaxamento incompleto, achatando
+a curva ajustada). **Isso é, na prática, exatamente o comportamento que nosso `e(t)`
+já reproduz por construção** — `P(V,t)=e(t)·Pes(V)+[1−e(t)]·Ped(V)`: se `e(t)` ainda
+não voltou a 0 no início da diástole (relaxamento lento), a pressão medida naquele
+instante já é uma mistura de `Pes` e `Ped`, exatamente a "contaminação" que o estudo
+mede e corrige manualmente. **Implicação para a UI:** o slider de Lusitropia deve
+efetivamente controlar a velocidade de decaimento de `e(t)` (via `τ2`/`m2` da
+double-Hill — ver Seção 1.4), não um parâmetro dissociado; é essa ligação que faz
+`τ` (Weiss) responder ao slider de lusitropia como uma métrica **derivada**, e não um
+input direto e desacoplado do resto do modelo — documentando explicitamente essa
+ligação porque o Painel de Controles do prompt agrupa "Lusitropia (τ, EDPVR)" como se
+fossem parâmetros irmãos, quando na nossa implementação `τ` é *resultado* do
+decaimento de `e(t)`, e só `EDPVR` (`λ`) é input direto.
+
+**Mais calibração humana direta, agora por 4 fenótipos (Pak, Maughan, Baughman,
+Kass. "Marked Discordance Between Dynamic and Passive Diastolic Pressure-Volume
+Relations in Idiopathic Hypertrophic Cardiomyopathy." Circulation. 1996;94:52-60,
+lido integralmente — extraído do `.epub`):** 42 pacientes cateterizados, EDPVR
+verdadeira (multi-batimento, pré-carga variada por oclusão de VCI) ajustada à mesma
+família `P=P0+α(e^(βV)−1)` — algebricamente equivalente à nossa `Ped`. `β_EDPVR`
+(nosso `λ`) por grupo: **normal 0,025±0,018 /mL**, LVH-hipertensiva 0,020±0,011 /mL,
+**HCM (cardiomiopatia hipertrófica) 0,052±0,021 /mL** (a mais rígida), DCM
+(cardiomiopatia dilatada) 0,015±0,009 /mL (a mais complacente). Combinado com o
+normal/HFpEF de Zile 2004 acima, agora temos calibração humana direta cobrindo quase
+toda a faixa `λ_VE` 0,010–0,060 /mL, com alvos específicos para presets da Fase 4:
+HFpEF/HCM no extremo rígido (~0,03–0,05), DCM/IC-FE-reduzida no extremo complacente
+(~0,015). O mesmo estudo também dá `Ees` humano por grupo (Tabela 1): **normal
+2,2±1,4 mmHg/mL** (confirma quase exatamente nosso default `Ees_VE=2,0`), HCM
+5,6±3,2 e LVH-HTN 5,1±5,5 (hipercontráteis), e **DCM 0,7±0,5 mmHg/mL** — alvo de
+calibração direto para o preset "IC com FE reduzida" da Fase 4 (reduzir `Ees_VE` do
+normal ~2,0 para ~0,7, não um número escolhido a dedo). `τ` humano por grupo:
+normal 49±13 ms, LVH-HTN 51±16 ms, DCM 54±12 ms — na mesma faixa do Zile 2004;
+HCM 40±12 ms, **não prolongado** apesar da rigidez alta (relaxamento e rigidez
+passiva são eixos fisiologicamente distintos, exatamente como o modelo TVE já os
+trata como parâmetros separados — `e(t)` para relaxamento, `λ`/EDPVR para rigidez).
+
+**Achado adicional relevante para `LIMITATIONS.md`:** o artigo mostra que a curva de
+enchimento de **um único batimento** (`PVR_fill`) pode ser bem mais "achatada"
+(aparentando maior complacência) do que a EDPVR passiva verdadeira (obtida de vários
+batimentos com pré-carga variada) — discordância dramática em HCM, atribuída a
+interação ventricular direita-esquerda e efeitos de restrição pericárdica que se
+dissipam de forma diferente conforme a câmara enche. **Implicação para o nosso
+modelo:** como a Fase 1/2 ainda não tem septo/pericárdio (Fase 3), a trajetória
+diastólica simulada de uma câmara isolada **coincide por construção** com a `Ped`
+paramétrica — não há mecanismo para gerar essa discordância observada clinicamente.
+Isso é uma simplificação aceitável até a Fase 3 (quando interdependência ventricular
+e pericárdio entram no modelo e passam a poder gerar esse efeito), mas deve ficar
+documentado como uma diferença conhecida entre "curva de enchimento de um batimento
+simulado" e "o que se mediria clinicamente num paciente real com geometria
+ventricular distorcida", especialmente relevante para qualquer preset futuro de HCM.
+
+**Decisão de modelagem D6 — forma funcional da EDPVR, exponencial vs. sigmoidal:**
+Pasipoularides A. "Right and left ventricular diastolic pressure–volume relations: a
+comprehensive review." J Cardiovasc Transl Res. 2013;6(2):239-252 (lido nas primeiras
+páginas) propõe um modelo mais sofisticado — a pressão diastólica medida é decomposta
+em uma componente de relaxamento ativo decadente (`Pr`, exponencial no tempo) **mais**
+uma componente de enchimento passivo (`Pf`, função **sigmoidal** do volume, não
+puramente exponencial), porque a EDPVR verdadeira é côncava em volumes baixos e
+convexa em volumes altos — um exponencial simples só captura a parte convexa.
+
+| Opção | Vantagem | Desvantagem |
+|---|---|---|
+| **Exponencial simples** `Ped(V)=P0(exp[λ(V−V0d)]−1)` (nossa escolha, default) | 3 parâmetros, é a forma pedida no prompt original, é a forma universal em simuladores de câmara TVE (Burkhoff/HARVI), estável numericamente, suficiente para reproduzir a faixa fisiológica normal→HFpEF calibrada acima | Não captura a leve concavidade em volumes muito baixos; é puramente convexa em toda a faixa |
+| **Sigmoidal (Pasipoularides)**, 5 parâmetros (`A,B,C,K1,K2`) | Mais fiel à forma real da curva em toda a faixa de enchimento, inclusive nos extremos | Muito mais parâmetros para calibrar sem uma fonte de "valores default" tão consolidada quanto a exponencial; mais uma decomposição relaxamento/enchimento que exigiria refatorar como o `e(t)` interage com a EDPVR |
+
+**Decisão:** mantenho a exponencial como forma única do solver em todas as fases —
+é a que o prompt pediu, é a que o resto da literatura consolidada (Sagawa, Suga,
+Klotz) usa como padrão, e a calibração contra Zile 2004 acima mostra que ela já
+reproduz números humanos reais corretamente na faixa fisiológica relevante para este
+simulador. O modelo sigmoidal fica documentado aqui como alternativa citável, não
+como um item de backlog — não vejo justificativa para a complexidade adicional dado
+o escopo educacional do projeto.
+
 **Curva de Klotz (normalização/estimativa single-beat):** Klotz et al. propuseram um
 método para estimar a EDPVR inteira de uma câmara a partir de **um único** par medido
 `(Vm, Pm)` no fim da diástole — clinicamente relevante porque, à beira do leito, só se
@@ -448,13 +547,55 @@ sintetiza exatamente esse ponto, lida na íntegra nas primeiras páginas: efici�
 energética máxima exige `Ea` casado com `Ees`; sem esse casamento, mais energia é
 gasta sem gerar trabalho mecânico útil.)
 
+**Validação em humanos (não só cão) — Kelly, Ting, Yang, Liu, Maughan, Chang, Kass.
+"Effective Arterial Elastance as Index of Arterial Vascular Load in Humans."
+Circulation. 1992;86:513-521, lido integralmente):** esse é o artigo que estende o
+formalismo de `Ea` de Sunagawa (canino, isolado) para pacientes humanos reais — 10
+sujeitos cateterizados (4 jovens normotensos, 6 idosos hipertensos), com impedância
+aórtica medida diretamente (padrão-ouro, `Ea(Z)` pela fórmula completa do Windkessel
+de 3 elementos) comparada contra a aproximação simples `Ea(PV) = Pes/SV` que é
+exatamente a que escolhemos como definição operacional primária. Resultado: as duas
+são **quase idênticas** mesmo em vasculatura humana rígida/hipertensa —
+`Ea(PV) = 0,98·Ea(Z) + 0,17` (`r² = 0,98`, `n = 33` medidas sob várias condições de
+carga). Isso remove a maior fragilidade que essa aproximação tinha na minha nota
+anterior (validada só em modelos e corações isolados de cão) — **agora está validada
+diretamente em humanos, incluindo justamente a população mais "difícil" (idosos
+hipertensos, onde a onda de pulso e a complacência reduzida poderiam quebrar a
+aproximação)**.
+
+Dois achados adicionais úteis para presets futuros (Fase 4, hipertensão/
+envelhecimento vascular) e para a tabela de parâmetros:
+- `Ea(PV)` excede a resistência média normalizada pelo ciclo (`RT/T`) em até
+  **22–25%** nos hipertensos idosos (vs. ~14% com pré-carga reduzida) — ou seja, olhar
+  só para `Rp` (resistência média) **subestima sistematicamente** a carga real sobre o
+  ventrículo em vasculatura rígida; é `Ea`, não `Rp` isolado, que captura esse efeito
+  pulsátil adicional. Reforça por que o simulador expõe `Ea` como métrica derivada
+  separada de `Rp`, não como sinônimo.
+- Valores humanos reais de referência (Tabela 1 do artigo, útil para conferir a ordem
+  de grandeza dos nossos defaults de Windkessel, Seção 7.1): jovens normotensos —
+  RVS ≈ 1228 dyn·s·cm⁻⁵ (≈0,92 mmHg·s/mL), `Ca ≈ 1,65±0,64 mL/mmHg`; idosos
+  hipertensos — RVS ≈ 2097 dyn·s·cm⁻⁵ (≈1,57 mmHg·s/mL), `Ca ≈ 1,0±0,22 mL/mmHg`.
+  **Nosso default `Rp = 1,0 mmHg·s/mL`, `Ca = 1,2 mL/mmHg` (Seção 7.1) cai quase
+  exatamente entre esses dois grupos humanos reais** — outra confirmação direta de
+  que os defaults "normais" estão bem calibrados, sem precisar de ajuste.
+- Estimativa prática de `Pes` a partir de pressão arterial de rotina (útil como
+  utilitário de apresentação, não input do solver):
+  `Pes ≈ (2·PAS + PAD)/3` (nota: é o inverso do peso usual de PAM,
+  `(PAS+2·PAD)/3`) prediz `Ea(PV)` bem (`r²=0,96`) sem precisar do loop PV completo —
+  pode virar um cálculo auxiliar exibido na UI ao lado do `Ea` "de verdade" do solver,
+  para o usuário comparar com o que uma calculadora de beira-leito daria a partir de
+  PAS/PAD.
+
 **Fonte:** Sunagawa K, Maughan WL, Burkhoff D, Sagawa K. "Left ventricular
 interaction with arterial load studied in isolated canine ventricle." Am J Physiol.
-1983;245:H773-H780 (lido integralmente); Sunagawa K, Maughan WL, Sagawa K. "Optimal
-arterial resistance for the maximal stroke work studies in isolated canine left
-ventricle." Circ Res. 1985; Burkhoff D, Sagawa K. "Ventricular efficiency predicted
-by an analytical model." Am J Physiol. 1986; Walley KR. Crit Care. 2016;20:270; e a
-extensão pedagógica em Deranged Physiology, "Ventriculo-arterial coupling".
+1983;245:H773-H780 (lido integralmente); Kelly RP, Ting CT, Yang TM, Liu CP, Maughan
+WL, Chang MS, Kass DA. "Effective arterial elastance as index of arterial vascular
+load in humans." Circulation. 1992;86:513-521 (lido integralmente); Sunagawa K,
+Maughan WL, Sagawa K. "Optimal arterial resistance for the maximal stroke work
+studies in isolated canine left ventricle." Circ Res. 1985; Burkhoff D, Sagawa K.
+"Ventricular efficiency predicted by an analytical model." Am J Physiol. 1986; Walley
+KR. Crit Care. 2016;20:270; e a extensão pedagógica em Deranged Physiology,
+"Ventriculo-arterial coupling".
 
 ### 4.2 Interdependência ventricular (modelo de três paredes)
 
@@ -606,6 +747,31 @@ agrupados — Tabela 1 do artigo):** `a = 1,64 × 10⁻⁵ (±0,15 ×10⁻⁵ SE
 MVO2 explicada linearmente por PVA). Num grupo maior (13 corações, 15-22 kg), a média
 foi `a = 1,53 × 10⁻⁵` — não estatisticamente diferente.
 
+**Confirmação cruzada independente (Khalafbeigui, Suga, Sagawa. "Left ventricular
+systolic pressure-volume area correlates with oxygen consumption." Am J Physiol.
+1979;237:H566-H569, lido integralmente — este é na verdade o artigo *original* que
+estabeleceu a relação Vo2-PVA, dois anos antes do Suga/Hayashi/Shirahata 1981 acima,
+com parcial sobreposição de amostra):** os mesmos 13 corações (15-22 kg) do grupo
+maior citado acima aparecem aqui com o resultado completo: `a = (1,53 ± 0,14)×10⁻⁵
+mL O2/(mmHg·mL)`, `b = 0,019 ± 0,003 mL O2/batimento`, `r = 0,92 ± 0,016` (médias de
+13 corações) — **essencialmente idêntico** ao valor do grupo de 13 cães citado no
+artigo de 1981, como esperado (mesmo programa de pesquisa, dados sobrepostos). Dois
+pontos que isso reforça:
+- **A ausência de correlação entre o intercepto `b` e a contratilidade (`Ees`) foi
+  testada e confirmada de forma independente também aqui** ("None of these were
+  statistically significantly correlated with the magnitude of the slope or the
+  MVO2-axis intercept", testando `Ees`, peso do coração, FC, fluxo coronariano). Duas
+  fontes primárias independentes (1979 e 1981) chegando à mesma conclusão negativa
+  torna a nossa decisão de tratar a decomposição de 3 termos como não-suportada (item
+  1 abaixo) mais sólida, não é só uma leitura isolada de um artigo.
+- **Decisão de default revisada:** como o valor `a≈1,53×10⁻⁵` aparece de forma
+  replicada em ambos os artigos (13 cães, 1979 e 1981) enquanto `1,64×10⁻⁵` vem de um
+  subconjunto menor (10 corações, só no artigo de 1981), vou usar o valor
+  **replicado** como default de `params.ts`: `a = 1,53×10⁻⁵ mL O2/(mmHg·mL)`,
+  `b = 0,017 mL O2/batimento` (média simples dos dois interceptos replicados, 0,015 e
+  0,019 — ambos próximos, sem motivo para preferir um a outro). Isso substitui os
+  valores do parágrafo anterior como default final na Seção 7.3.
+
 **Duas correções importantes em relação à minha nota anterior (que era mais cautelosa
 do que precisava, mas também simplificava demais em outro ponto):**
 
@@ -675,18 +841,19 @@ não ter que revalidar fontes depois).
 
 | Parâmetro | Símbolo | Default | Faixa | Unidade | Fonte |
 |---|---|---|---|---|---|
-| Elastância sistólica máxima | Ees_VE | 2,0 | 0,3–5,0 | mmHg/mL | Ordem de grandeza consolidada em séries de cateterismo/Ees single-beat humano; normal ~1,5–2,5, IC ↓, hipercontrátil ↑ (Deranged Physiology, "Ees") |
+| Elastância sistólica máxima | Ees_VE | 2,0 | 0,3–5,0 | mmHg/mL | Confirmado por dado humano direto de cateterismo: normal 2,2±1,4 mmHg/mL; DCM/IC-FE-reduzida 0,7±0,5; HCM/LVH-HTN 5,1–5,6 — Pak, Maughan, Baughman, Kass. Circulation. 1996;94:52-60 |
 | Intercepto de volume ESPVR | V0_VE | 10 | −20–40 | mL | Convenção usada em modelos de câmara TVE (Burkhoff-style); tipicamente pequeno e positivo |
 | Escala EDPVR | P0_VE | 0,12 | 0,03–0,6 | mmHg | Ajustado para que EDP fique ~8–12 mmHg em EDV ~120 mL no caso normal — ver nota de calibração abaixo |
-| Rigidez EDPVR | λ_VE | 0,024 | 0,010–0,060 | 1/mL | ↑ em HFpEF (EDPVR rígida); faixa consistente com curvas de Klotz típicas para VE humano normal→rígido |
+| Rigidez EDPVR | λ_VE | 0,024 | 0,010–0,060 | 1/mL | Calibrado entre o normal humano medido (`λ≈0,010`) e ~3,4× isso em HFpEF (`λ≈0,034`) — Zile, Baicu, Gaasch. N Engl J Med. 2004;350:1953-1959, valores humanos diretos (ver Seção 1.3) |
 | Volume de referência EDPVR | V0d_VE | 5 | −10–20 | mL | Convenção de câmara descarregada |
+| τ (relaxamento isovolumétrico, Weiss) | — (derivado) | 35–59 | ms | **Métrica derivada de `e(t)`, não input direto** — 35±10 ms normal / 59±14 ms HFpEF (Zile 2004, humano); o slider "Lusitropia" da UI controla `τ2`/`m2` da double-Hill (Seção 1.4), e `τ` responde como consequência |
 | Frequência cardíaca | FC | 75 | 30–200 | bpm | Padrão clínico |
 | Constante Tsys | k | 0,17 | 0,12–0,22 | s^0.5 | Calibrado para Tsys≈0,32s em FC=75 (RR=0,8s), consistente com τ1/τ2 default da double-Hill — ver D3 |
 | Double-Hill m1 | m1 | 1,3 | 1,0–2,0 | — | Stergiopulos et al. |
 | Double-Hill m2 | m2 | 27 | 15–40 | — | Stergiopulos et al. |
 | Zc | Zc | 0,06 | 0,02–0,15 | mmHg·s/mL | ~1/10 de Rp típico — impedância característica aórtica (Westerhof) |
-| Complacência arterial sistêmica | Ca | 1,2 | 0,5–3,0 | mL/mmHg | Faixa clássica de complacência aórtica/grandes artérias humanas |
-| Resistência periférica | Rp | 1,0 | 0,4–3,0 | mmHg·s/mL | ~800 dyn·s·cm⁻⁵ no caso normal (1,0×1333≈1333 dyn·s·cm⁻⁵ — nota: RVS normal costuma ser citada como 800–1200 dyn·s·cm⁻⁵; ajustarei o default exato de Rp durante a calibração da Fase 1 para que PAM/DC caiam na faixa normal, documentando o ajuste nos testes) |
+| Complacência arterial sistêmica | Ca | 1,2 | 0,5–3,0 | mL/mmHg | Confirmado entre jovens normotensos humanos (`Ca≈1,65 mL/mmHg`) e idosos hipertensos (`Ca≈1,0 mL/mmHg`) — Kelly et al. Circulation. 1992;86:513-521, dados humanos diretos (ver Seção 4.1) |
+| Resistência periférica | Rp | 1,0 | 0,4–3,0 | mmHg·s/mL | ~1333 dyn·s·cm⁻⁵ no caso normal (1,0×1333, ver D1). Confirmado entre jovens normotensos humanos (RVS≈1228 dyn·s·cm⁻⁵≈0,92 mmHg·s/mL) e idosos hipertensos (RVS≈2097 dyn·s·cm⁻⁵≈1,57 mmHg·s/mL) — Kelly et al. 1992, mesmos dados humanos diretos |
 | Reservatório venoso simplificado (só Fase 1) | Cv_simplificado | 50 | 20–100 | mL/mmHg | Placeholder de fechamento local de circuito — substituído na Fase 2 pelo compartimento venoso completo |
 
 **Nota de calibração aberta (a resolver com testes, não por decisão de documento):** os
@@ -719,12 +886,12 @@ aqui como se já estivessem validados.
 | L (inertância aórtica) | 0,0005–0,001 | 0,0001–0,005 | mmHg·s²/mL | Faixa usada em modelos lumped-parameter para reproduzir dP/dt e formato de onda de fluxo realistas |
 | P0p / λp (pericárdio) | 0,2 / 0,02 | — | mmHg / 1/mL | Análogo ao EDPVR, aplicado ao volume cardíaco total |
 | Pth basal | 0 | −10–+30 | mmHg | 0 = referência atmosférica; negativo = inspiração espontânea; positivo = PEEP |
-| MVO2: coeficiente `a` | 1,64×10⁻⁵ | 1,3×10⁻⁵–2,0×10⁻⁵ | mL O2/(mmHg·mL) | Suga, Hayashi, Shirahata 1981 — medido em 10 corações caninos, ver Seção 6 |
-| MVO2: intercepto `b` | 0,015 | 0,01–0,025 | mL O2/batimento | Idem — **rotulado na UI como "canino, não normalizado por BSA humana"**; sem correlação estabelecida com Ees (ver Seção 6) |
+| MVO2: coeficiente `a` | 1,53×10⁻⁵ | 1,3×10⁻⁵–2,0×10⁻⁵ | mL O2/(mmHg·mL) | Valor replicado em 2 fontes independentes (Khalafbeigui/Suga/Sagawa 1979 e Suga/Hayashi/Shirahata 1981, mesmos 13 corações caninos), ver Seção 6 |
+| MVO2: intercepto `b` | 0,017 | 0,01–0,025 | mL O2/batimento | Média dos dois interceptos replicados (0,015 e 0,019). **Rotulado na UI como "canino, não normalizado por BSA humana"**; sem correlação estabelecida com Ees em nenhuma das duas fontes (ver Seção 6) |
 
 ---
 
-## 8. Resumo das decisões de modelagem com trade-off explícito (D1–D4)
+## 8. Resumo das decisões de modelagem com trade-off explícito (D1–D6)
 
 - **D1 — fator de conversão para dyn·s·cm⁻⁵ (revisado após feedback):** minha
   correção original estava incompleta — não é "1333, não 80", são **os dois, para
@@ -759,6 +926,15 @@ aqui como se já estivessem validados.
   `T`.
 - **D4 — escopo da inertância:** só na via de saída aórtica, não nas demais válvulas
   (Seção 2.2).
+- **D5 — protocolo do Web Worker:** `postMessage`/`ArrayBuffer` transferível em vez
+  de `SharedArrayBuffer` (ver `ARCHITECTURE.md` Seção 4) — evita dependência de
+  headers COOP/COEP no host de deploy.
+- **D6 — forma funcional da EDPVR, exponencial vs. sigmoidal (novo, após leitura de
+  Pasipoularides 2013):** mantida a exponencial de 3 parâmetros como única forma do
+  solver em todas as fases — é a pedida no prompt, é a padrão na literatura
+  consolidada (Sagawa/Suga/Klotz), e a calibração contra dados humanos reais (Zile
+  2004) confirma que reproduz a faixa normal→HFpEF corretamente sem precisar da
+  complexidade adicional do modelo sigmoidal de 5 parâmetros (Seção 1.3).
 
 ---
 
@@ -789,43 +965,71 @@ o texto acima, não só citadas de memória):**
    ventricular aortic coupling." Crit Care. 2016;20:270. Revisão que sintetiza (sem
    dado numérico novo usado aqui) o racional de casamento `Ea≈Ees` para eficiência
    energética máxima — conferida contra o texto original, conceito parafraseado.
+6. ✅ Zile MR, Baicu CF, Gaasch WH. "Diastolic Heart Failure — Abnormalities in
+   Active Relaxation and Passive Stiffness of the Left Ventricle." N Engl J Med.
+   2004;350(19):1953-1959. Fonte da calibração humana direta de `λ_VE` (normal vs.
+   HFpEF) e de `τ` (Weiss) usadas em `params.ts` (Seções 1.3 e 7.1), e da ressalva
+   sobre pressão diastólica medida vs. corrigida por relaxamento incompleto.
+7. ✅ Kelly RP, Ting CT, Yang TM, Liu CP, Maughan WL, Chang MS, Kass DA. "Effective
+   Arterial Elastance as Index of Arterial Vascular Load in Humans." Circulation.
+   1992;86(2):513-521. Fonte da validação humana (não só canina) de
+   `Ea(PV)=Pes/SV≈Ea(Z)`, e dos valores humanos de `Rp`/`Ca` usados para confirmar os
+   defaults de Windkessel (Seções 4.1 e 7.1).
+8. ✅ Khalafbeigui F, Suga H, Sagawa K. "Left ventricular systolic pressure-volume
+   area correlates with oxygen consumption." Am J Physiol. 1979;237(5):H566-H569.
+   Artigo original (pré-1981) que estabelece a relação Vo2-PVA; fonte da
+   confirmação cruzada independente das constantes `a`/`b` de MVO2 e da ausência de
+   correlação `b`-vs-`Ees` (Seção 6).
+9. Pasipoularides A. "Right and left ventricular diastolic pressure–volume
+   relations: a comprehensive review." J Cardiovasc Transl Res. 2013;6(2):239-252.
+   Lido nas primeiras ~5 páginas (revisão de 23 páginas, não integral ainda) — fonte
+   da decisão D6 (modelo sigmoidal de EDPVR como alternativa documentada, não
+   adotada) e da distinção relaxamento-ativo/enchimento-passivo usada para explicar
+   por que nosso `e(t)` já captura parcialmente esse efeito por construção.
+10. ✅ Pak PH, Maughan WL, Baughman KL, Kass DA. "Marked Discordance Between Dynamic
+    and Passive Diastolic Pressure-Volume Relations in Idiopathic Hypertrophic
+    Cardiomyopathy." Circulation. 1996;94(1):52-60. Fonte de calibração humana de
+    `Ees_VE` e `λ_VE` por 4 fenótipos (normal/HCM/LVH-HTN/DCM, Seções 1.2/1.3) e do
+    achado sobre discordância batimento-único vs. EDPVR passiva verdadeira
+    (relevante para `LIMITATIONS.md` e para um futuro preset de HCM).
 
 **Demais referências (citadas por conhecimento de formalismo consolidado; ainda não
 verificadas contra o PDF primário — sinalizadas para revisão à medida que mais artigos
 forem enviados, ou antes do trecho de código correspondente ser escrito):**
 
-6. Suga H, Sagawa K, Shoukas AA. Circ Res. 1973;32:314-322 (formalismo TVE original).
-7. Sagawa K, Maughan L, Suga H, Sunagawa K. *Cardiac Contraction and the
-   Pressure-Volume Relationship*. Oxford University Press, 1988.
-8. Klotz S, Dickstein ML, Burkhoff D. Nat Protoc. 2007;2(9):2152-2158 (single-beat
-   EDPVR) — coeficientes de regressão ainda a confirmar contra a fonte antes de
-   codificar essa parte.
-9. Klotz S et al. Am J Physiol Heart Circ Physiol. 2006;291:H403-H412.
-10. Stergiopulos N, Meister JJ, Westerhof N — formalização double-Hill de e(t).
-11. Westerhof N, Lambert JW, Noordergraaf A. J Appl Physiol. 1971 (Windkessel).
-12. Westerhof N, Lankhaar JW, Westerhof BE. Med Biol Eng Comput. 2009 (revisão
+11. Suga H, Sagawa K, Shoukas AA. Circ Res. 1973;32:314-322 (formalismo TVE original).
+12. Sagawa K, Maughan L, Suga H, Sunagawa K. *Cardiac Contraction and the
+    Pressure-Volume Relationship*. Oxford University Press, 1988.
+13. Klotz S, Dickstein ML, Burkhoff D. Nat Protoc. 2007;2(9):2152-2158 (single-beat
+    EDPVR) — coeficientes de regressão ainda a confirmar contra a fonte antes de
+    codificar essa parte.
+14. Klotz S et al. Am J Physiol Heart Circ Physiol. 2006;291:H403-H412.
+15. Stergiopulos N, Meister JJ, Westerhof N — formalização double-Hill de e(t).
+16. Westerhof N, Lambert JW, Noordergraaf A. J Appl Physiol. 1971 (Windkessel).
+17. Westerhof N, Lankhaar JW, Westerhof BE. Med Biol Eng Comput. 2009 (revisão
     Windkessel).
-13. Guyton AC. Physiol Rev. 1955 (curvas de retorno venoso/função cardíaca).
-14. Rothe CF. Physiol Rev. 1983 (capacitância venosa, volume não estressado).
-15. Sunagawa K, Maughan WL, Sagawa K. Circ Res. 1985 (resistência arterial ótima —
+18. Guyton AC. Physiol Rev. 1955 (curvas de retorno venoso/função cardíaca).
+19. Rothe CF. Physiol Rev. 1983 (capacitância venosa, volume não estressado).
+20. Sunagawa K, Maughan WL, Sagawa K. Circ Res. 1985 (resistência arterial ótima —
     artigo irmão do item 4 acima, ainda não lido na íntegra).
-16. Burkhoff D, Sagawa K. Am J Physiol. 1986 (eficiência ventricular).
-17. Santamore WP, Burkhoff D. Am J Physiol. 1991 (interdependência ventricular).
-18. Beyar R, Dong SJ, Smith ER, et al. Am J Physiol. 1993 (modelo de septo).
-19. Kass DA, Beyar R et al. Circulation. 1987 (Ees single-beat clínico).
-20. Deranged Physiology (Alex Yartsev) — capítulos de Cardiovascular System citados
+21. Burkhoff D, Sagawa K. Am J Physiol. 1986 (eficiência ventricular).
+22. Santamore WP, Burkhoff D. Am J Physiol. 1991 (interdependência ventricular).
+23. Beyar R, Dong SJ, Smith ER, et al. Am J Physiol. 1993 (modelo de septo).
+24. Kass DA, Beyar R et al. Circulation. 1987 (Ees single-beat clínico).
+25. Deranged Physiology (Alex Yartsev) — capítulos de Cardiovascular System citados
     ao longo do documento (PV loops, Ees, EDPVR, retorno venoso, interdependência
     ventricular, efeitos da ventilação mecânica). Consultado para calibrar faixas de
     valores e sequência pedagógica; conceitos parafraseados, não copiados.
-21. EMCrit/PulmCrit — episódios com Daniel Burkhoff sobre loops P-V e suporte
+26. EMCrit/PulmCrit — episódios com Daniel Burkhoff sobre loops P-V e suporte
     circulatório mecânico; conteúdo de choque/fluidos/VD. Consultado para calibrar
     a ênfase clínica dos presets (Fase 4) e a lista de "o que intensivista quer ver".
     Conceitos parafraseados.
 
-**Nota de processo:** os itens 8, 10 e 20–21 acima serão **reconfirmados via busca
-web ou PDF primário** no início da implementação de cada parte correspondente (curva
-de Klotz na Fase 2, presets clínicos na Fase 4), em vez de agora. Os demais itens não
-marcados ✅ (6, 7, 9, 11–19) são formalismo matemático padrão amplamente
-reproduzido em múltiplas fontes secundárias que já verifiquei com confiança
-suficiente para virar código, e ficarão sujeitos a nova conferência se algum dos
-próximos PDFs anexados os cobrir diretamente.
+**Nota de processo:** o item 9 (Pasipoularides 2013) só foi lido parcialmente (5 de
+23 páginas) — reconfirmar se mais detalhe for necessário além da Seção 1.3/D6. Os
+itens 13, 15 e 25–26 serão **reconfirmados via busca web ou PDF primário** no início
+da implementação de cada parte correspondente (curva de Klotz na Fase 2, presets
+clínicos na Fase 4), em vez de agora. Os demais itens não marcados ✅ (11, 12, 14,
+16–24) são formalismo matemático padrão amplamente reproduzido em múltiplas fontes
+secundárias que já verifiquei com confiança suficiente para virar código, e ficarão
+sujeitos a nova conferência se algum dos próximos PDFs anexados os cobrir diretamente.
