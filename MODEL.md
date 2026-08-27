@@ -590,18 +590,47 @@ faixa fisiológica; para cada valor:
 curves with cardiac response curves." Physiol Rev. 1955 — construção clássica do
 diagrama, reproduzida aqui por simulação em vez de por fórmula fechada.
 
-**Status de implementação (Fase 2):** o mecanismo de "PVC clampada" descrito
-acima está implementado em `src/core/guyton.ts`
-(`sweepVenousReturnCurve`/`sweepCardiacFunctionCurve`/`findGuytonCrossing`) —
-`V_sv` é reafirmado a cada passo de integração para manter `P_sv` fixa
-enquanto o resto do circuito assenta em torno daquele valor, exatamente como
-descrito. **Não implementado ainda:** o teste automatizado de consistência
-comparando o cruzamento das curvas varridas com o ponto de operação da
-simulação em malha fechada (mencionado no procedimento acima), e o painel de
-UI que desenha o diagrama — ambos ficam como a maior fragilidade em aberto
-desta entrega da Fase 2 (ver resumo de entrega). A MSFP em si (algébrica e
-por parada virtual) está implementada e testada (`computeMsfpAlgebraic`,
-`measureMsfpVirtualStop`, `closedLoopFase2.test.ts`).
+**Status de implementação — atualizado após investigação na Fase 3
+(fechando a pendência deixada em aberto ao fim da Fase 2):** o mecanismo de
+"PVC clampada" está implementado em `src/core/guyton.ts`, mas a investigação
+para escrever o teste de consistência revelou que **clampar `V_sv`** (o que
+a Fase 2 fazia para as duas curvas) não reproduz o cruzamento clássico em
+X — as duas curvas ficam sempre subindo juntas, porque `V_sv` é a variável a
+*montante*, não a jusante (a PVC de Guyton é a pressão do átrio direito, a
+jusante). Trocar o clamp para `V_AD` (a variável certa, a jusante) resolve a
+direção da curva de retorno (decrescente, correta) mas expõe outro
+problema: a EDPVR do AD é calibrada para a faixa de enchimento normal
+(~50–90 mL) e é tão complacente perto de `V0d_AD` que "clampar" até 1 mmHg
+de PVC exige `V_AD≈340` mL — fisiologicamente implausível — inflando o DC
+artificialmente na curva de função cardíaca (quase 2× o real).
+
+**Solução adotada:** `sweepVenousReturnCurve` clampa `V_AD` com o coração
+**parado** (`Ees=0` nas 4 câmaras) — sem contração atrial ativa, o problema
+de volume implausível não se aplica, e a curva sai corretamente decrescente.
+`sweepCardiacFunctionCurve` volta a clampar `V_sv` (sem o problema de
+volume, mas sem a direção certa isoladamente) — a PVC de cada ponto
+retornado não é mais assumida a partir do alvo de entrada, é **medida**
+(`raMeanTransmural` do batimento convergido), o que torna o eixo-x
+comparável entre as duas curvas mesmo vindo de mecanismos de clamp
+diferentes. Mesmo com isso, as duas curvas **ainda não se cruzam de forma
+confiável** dentro de uma faixa razoável — fica como problema em aberto,
+provavelmente exigindo um controlador que ajuste `V_sv` para manter a PVC
+*média por batimento* (não instantânea) no alvo, preservando o
+enchimento/esvaziamento atrial normal, em vez de um clamp direto de volume.
+
+**O que ficou implementado, testado e confiável:** a curva de função
+cardíaca isolada (`sweepCardiacFunctionCurve`) é fiel ao comportamento real
+do circuito fechado — clampar `V_sv` exatamente no valor em que a malha
+fechada converge reproduz o DC real com <1% de erro e a PVC medida bate com
+a PVC real medida na malha fechada, também com <1% de erro (validado em
+`guytonConsistency.test.ts`). **Não implementado:** o cruzamento em X
+completo (`findGuytonCrossing` existe e funciona algebricamente, mas as
+curvas atuais não produzem um cruzamento fisiologicamente significativo) e
+o painel de UI do diagrama — ver `LIMITATIONS.md` para o registro completo
+desta investigação. A MSFP em si (algébrica e por parada virtual) está
+implementada e testada desde a Fase 2 (`computeMsfpAlgebraic`,
+`measureMsfpVirtualStop`, `closedLoopFase2.test.ts`) e não é afetada por
+nada disso.
 
 ---
 
@@ -937,7 +966,24 @@ falha) — o retorno venoso reverte abruptamente antes de o AD acumular volume
 suficiente para absorver o choque. A partir de um estado **já em regime
 estável**, PEEP até 10 mmHg é estável (testado; usado em
 `closedLoopFase3.test.ts`); PEEP=15 mmHg desestabiliza mesmo assim — ver
-`LIMITATIONS.md`.
+`LIMITATIONS.md`. Confirmado também na UI real (Playwright): aplicar
+PEEP=15 direto de um estado recém-carregado da página dispara o banner de
+instabilidade; PEEP=10 a partir do mesmo estado, com alguns segundos de
+espera antes de ligar, fica estável.
+
+**Nota de implementação — segunda curva no loop P-V (fechando a pendência
+registrada ao fim da Fase 3):** o worker publica `Pth` como um 6º canal por
+amostra (`protocol.ts`, `CHANNEL_COUNT=6`) — suficiente para a UI
+reconstruir a pressão "medida" de qualquer câmara (transmural + Pth) sem
+precisar de canais extras por câmara. `drawPvLoop` (`canvasPvLoop.ts`)
+desenha as duas curvas sobrepostas: a transmural (traço sólido, o que o
+solver usa) e a medida (tracejado, transmural+Pth) — coincidem exatamente
+quando `Pth=0` (default) e divergem visualmente ao ligar PEEP/ventilação
+espontânea, verificado visualmente via Playwright (PEEP=10 a partir de
+regime estável mostra claramente as duas curvas separadas, mais acentuado
+no VD que no VE). ESPVR/EDPVR de referência continuam desenhadas só na
+versão transmural (são propriedades intrínsecas da câmara, não fazem
+sentido "medidas").
 
 ---
 

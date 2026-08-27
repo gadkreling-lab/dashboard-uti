@@ -305,11 +305,11 @@ só ajustar `Ees_spt`.
 - Sliders novos: rigidez septal (`Ees_spt`), efusão pericárdica
   (tamponamento), modo de ventilação (espontânea/PEEP) com slider de PEEP
   condicional.
-- **Não adicionado ainda:** segundo painel de loop P-V mostrando a pressão
-  *medida* sobreposta à transmural (o loop desenhado usa a pressão
-  transmural das câmaras, que já inclui septo+pericárdio, mas não soma
-  `Pth`) — a comparação transmural/medida fica só no painel de métricas
-  numérico por enquanto.
+- Segundo traço no loop P-V (`drawPvLoop`) com a pressão *medida*
+  (transmural + Pth) sobreposta em tracejado — coincide com a transmural
+  quando `Pth=0` (default), diverge visualmente ao ligar PEEP/ventilação
+  espontânea. Requereu um 6º canal no protocolo worker→main (`Pth` por
+  amostra, `protocol.ts`); verificado visualmente via Playwright.
 
 **Testes da Fase 3 (`closedLoopFase3.test.ts`):**
 - Tamponamento (efusão 300 mL) → ↓SV e convergência das 4 pressões
@@ -319,6 +319,15 @@ só ajustar `Ees_spt`.
   sobe, e a *transmural* sobe bem menos (ou cai) que a medida — a assinatura
   que prova que a separação transmural/medida está implementada
   corretamente, não só que alguma pressão subiu.
+
+**Guyton (fechando a pendência da Fase 2, investigado a fundo na Fase 3):**
+ver MODEL.md 3.5 e LIMITATIONS.md para o relato completo — `V_sv` (a
+montante) não produz o cruzamento clássico em X; `V_AD` (a jusante, a
+variável certa) exige volumes atriais fisiologicamente implausíveis na
+faixa normal de PVC. `sweepCardiacFunctionCurve` sozinha ficou validada
+como fiel à malha fechada (`guytonConsistency.test.ts`, <1% de erro no DC e
+na PVC medida), mas o cruzamento em X e o painel visual continuam sem
+solução.
 
 ## 8. Riscos e mitigação (desempenho no MacBook Air i5 dual-core)
 

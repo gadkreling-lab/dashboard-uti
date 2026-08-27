@@ -81,6 +81,7 @@ const samplePVe = new Float32Array(SAMPLE_CAPACITY);
 const samplePAo = new Float32Array(SAMPLE_CAPACITY);
 const sampleVVd = new Float32Array(SAMPLE_CAPACITY);
 const samplePVd = new Float32Array(SAMPLE_CAPACITY);
+const samplePth = new Float32Array(SAMPLE_CAPACITY);
 let sampleT0: number | null = null;
 
 function recordSample(): void {
@@ -92,6 +93,7 @@ function recordSample(): void {
   samplePAo[sampleWrite] = q.pAo;
   sampleVVd[sampleWrite] = sim.state[IDX_V_VD];
   samplePVd[sampleWrite] = q.pVd;
+  samplePth[sampleWrite] = q.pth;
   sampleWrite++;
 
   const period = 60 / sim.params.heartRate;
@@ -157,6 +159,7 @@ function flush(): void {
   view.set(samplePAo.subarray(0, sampleWrite), base + 2 * sampleWrite);
   view.set(sampleVVd.subarray(0, sampleWrite), base + 3 * sampleWrite);
   view.set(samplePVd.subarray(0, sampleWrite), base + 4 * sampleWrite);
+  view.set(samplePth.subarray(0, sampleWrite), base + 5 * sampleWrite);
 
   const msg: WorkerToMainMessage = { type: "frame", buffer };
   postMessage(msg, [buffer]);

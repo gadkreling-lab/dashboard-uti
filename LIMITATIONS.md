@@ -20,27 +20,36 @@ original deste arquivo.
   `V0d`) é a única representação usada pelo solver em todas as fases.
 - **PVA, MVO2, eficiência mecânica completos, presets clínicos, exportação
   PNG/CSV** — Fase 4/5.
-- **Painel de UI do diagrama de Guyton e teste automatizado de consistência
-  do cruzamento das curvas** — as funções de varredura de PVC clampada
-  (`sweepVenousReturnCurve`, `sweepCardiacFunctionCurve`,
-  `findGuytonCrossing`, `src/core/guyton.ts`) foram implementadas na Fase 2
-  conforme `MODEL.md` 3.5, mas **não há ainda** um teste automatizado
-  comparando o ponto de cruzamento das curvas varridas com o ponto de
-  operação da simulação em malha fechada (o "teste de consistência" que o
-  próprio `MODEL.md` 3.5 pede), nem um painel visual do diagrama na UI —
-  atualmente só a MSFP (algébrica e por parada virtual) tem teste e é
-  exposta. Fica como a maior fragilidade em aberto desta entrega da Fase 2.
+- **Diagrama de Guyton — cruzamento em X das curvas e painel de UI.**
+  Investigado a fundo (ver MODEL.md 3.5, nota "atualizado após investigação
+  na Fase 3"): a construção clássica exige varrer a PVC (pressão do átrio
+  direito, a jusante) e obter uma curva de retorno *decrescente* cruzando
+  uma curva de função cardíaca *crescente*. Duas tentativas de implementar
+  isso neste modelo lumped esbarraram em problemas reais, não só de
+  engenharia: clampar o compartimento venoso sistêmico (a montante) faz as
+  duas curvas subirem juntas, nunca se cruzando; clampar o átrio direito
+  diretamente (a jusante, a variável fisiologicamente certa) exige, na
+  faixa de PVC normal (~0–3 mmHg), volumes atriais de ~340 mL — muito além
+  da faixa de enchimento fisiológico (~50–90 mL) para a qual a EDPVR do AD
+  foi calibrada — o que infla o débito cardíaco artificialmente. **O que
+  ficou implementado e testado:** `sweepCardiacFunctionCurve` sozinha é
+  fiel à malha fechada (clampar `V_sv` no valor real de convergência
+  reproduz o DC real e a PVC real com <1% de erro cada, ver
+  `guytonConsistency.test.ts`). **O que continua sem solução:** o
+  cruzamento em X propriamente dito e, por consequência, o painel visual
+  do diagrama completo — resolver isso direito provavelmente exige um
+  controlador que ajuste `V_sv` para manter a PVC *média por batimento* no
+  alvo (não um clamp instantâneo de volume), preservando o
+  enchimento/esvaziamento atrial normal a cada ciclo. `findGuytonCrossing`
+  existe e funciona algebricamente, mas não há hoje um par de curvas que
+  produza um cruzamento fisiologicamente significativo para alimentá-lo. A
+  MSFP em si (algébrica e por parada virtual) não é afetada por nada disso
+  — segue implementada e testada desde a Fase 2.
 - **Perda de sincronismo AV / fibrilação atrial como modo dedicado** —
   `MODEL.md` 1.5 descreve uma alternativa mais realista (`Ees_atrial` cai
   para um residual, sem pico sincronizado) para além de simplesmente zerar
   o `avDelay`; essa alternativa não foi implementada — fica para quando o
   simulador tratar arritmias explicitamente.
-- **Segunda visualização do loop P-V com a pressão *medida* sobreposta à
-  transmural (Fase 3).** O loop desenhado usa a pressão transmural das
-  câmaras (que já inclui septo+pericárdio) mas não soma `Pth` — a
-  comparação transmural/medida existe apenas como números no painel de
-  métricas (`edpVeTransmural`/`edpVeMeasured`/`raMeanTransmural`/
-  `raMeanMeasured`), não como uma segunda curva sobreposta no gráfico.
 - **TVE septal completa em vez da mola linear (`Ees_spt` constante).**
   Decisão D7 (`MODEL.md` 4.2/8) — trade-off explícito: a mola linear não
   diferencia interação sistólica de diastólica, o que uma elastância septal

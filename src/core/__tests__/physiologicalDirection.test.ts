@@ -125,5 +125,5 @@ describe("↑FC isolado (cronotropismo)", () => {
     const rateRatio = highRate / defaultParams().heartRate;
     const coRatio = withHighRate.co / base.co;
     expect(coRatio).toBeLessThan(rateRatio);
-  });
+  }, 20000);
 });

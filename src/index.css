@@ -114,6 +114,15 @@ body {
 .swatch.loop {
   background: #f2cc8f;
 }
+.swatch.measured {
+  background: repeating-linear-gradient(
+    90deg,
+    #9a8cc8 0px,
+    #9a8cc8 5px,
+    transparent 5px,
+    transparent 9px
+  );
+}
 .swatch.espvr {
   background: #e07a5f;
 }

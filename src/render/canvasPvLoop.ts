@@ -52,6 +52,14 @@ function volumeOf(s: RingSample, chamber: PvChamber): number {
 function pressureOf(s: RingSample, chamber: PvChamber): number {
   return chamber === "VD" ? s.pVd : s.pVe;
 }
+/**
+ * Pressão "medida" (MODEL.md 4.4): transmural + Pth. Coincide exatamente
+ * com `pressureOf` quando `Pth=0` (default) — só diverge quando o usuário
+ * liga ventilação espontânea ou PEEP.
+ */
+function measuredPressureOf(s: RingSample, chamber: PvChamber): number {
+  return pressureOf(s, chamber) + s.pth;
+}
 
 /**
  * Encontra o intervalo `[tStart, tEnd]` do último ciclo *completo e
@@ -105,10 +113,13 @@ export function computeAutoViewBox(
     ring.forEachInTimeRange(cycleRange.tStart, cycleRange.tEnd, lookbackSamples, (s) => {
       const v = volumeOf(s, chamber);
       const p = pressureOf(s, chamber);
+      const pMeasured = measuredPressureOf(s, chamber); // garante que o overlay medido também caiba na janela
       if (v < vMin) vMin = v;
       if (v > vMax) vMax = v;
       if (p < pMin) pMin = p;
       if (p > pMax) pMax = p;
+      if (pMeasured < pMin) pMin = pMeasured;
+      if (pMeasured > pMax) pMax = pMeasured;
     });
   }
 
@@ -205,7 +216,32 @@ export function drawPvLoop(
   }
   ctx.stroke();
 
-  // loop P-V do último ciclo fechado
+  // loop P-V medido (transmural + Pth, MODEL.md 4.4) — desenhado ANTES do
+  // transmural para que o traço "principal" fique por cima quando os dois
+  // coincidem (Pth=0, o caso default). Tracejado para ficar distinguível
+  // mesmo quando os dois loops praticamente se sobrepõem.
+  if (cycleRange) {
+    ctx.strokeStyle = "#9a8cc8";
+    ctx.lineWidth = 2;
+    ctx.setLineDash([5, 4]);
+    ctx.beginPath();
+    let first = true;
+    ring.forEachInTimeRange(cycleRange.tStart, cycleRange.tEnd, lookback, (s) => {
+      const x = toCanvasX(volumeOf(s, chamber), vb, width);
+      const y = toCanvasY(measuredPressureOf(s, chamber), vb, height);
+      if (first) {
+        ctx.moveTo(x, y);
+        first = false;
+      } else {
+        ctx.lineTo(x, y);
+      }
+    });
+    ctx.closePath();
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+
+  // loop P-V transmural do último ciclo fechado (o que o solver "vê")
   if (cycleRange) {
     ctx.strokeStyle = "#f2cc8f";
     ctx.lineWidth = 2.5;

@@ -17,21 +17,23 @@ sistêmico + pulmonar, compartimentos venosos com volume estressado/
 não-estressado, MSFP, curvas de Guyton) **+ interdependência ventricular
 via septo, pericárdio (com efusão/tamponamento) e pressão intratorácica
 com separação transmural/medida (Fase 3)**, ver `src/core/interdependence.ts`.
-Dois painéis de loop P-V (VE e VD), traçados de `P_VE(t)`/`P_ao(t)`,
-painel de métricas com a leitura transmural-vs-medida sempre em par, e
-sliders de contratilidade (`Ees` VE/VD), EDPVR (`P0`, `λ`), pós-carga
-sistêmica (`Rp`, `Ca`) e pulmonar (`RpPulm`), frequência cardíaca, tônus
-venoso, atraso AV, rigidez septal, efusão pericárdica e modo de
-ventilação (espontânea/PEEP). Tudo em Canvas 2D, atualizado em tempo
-real a partir de um Web Worker.
+Dois painéis de loop P-V (VE e VD, cada um com a curva transmural e a
+curva de pressão *medida* — transmural + Pth — sobrepostas), traçados de
+`P_VE(t)`/`P_ao(t)`, painel de métricas com a leitura transmural-vs-medida
+sempre em par, e sliders de contratilidade (`Ees` VE/VD), EDPVR (`P0`,
+`λ`), pós-carga sistêmica (`Rp`, `Ca`) e pulmonar (`RpPulm`), frequência
+cardíaca, tônus venoso, atraso AV, rigidez septal, efusão pericárdica e
+modo de ventilação (espontânea/PEEP). Tudo em Canvas 2D, atualizado em
+tempo real a partir de um Web Worker.
 
 O que **não** está ainda (ver `ARCHITECTURE.md` Seção 7 para o escopo
 completo e `LIMITATIONS.md` para as implicações fisiológicas): lesões
-valvares, presets clínicos, PVA/MVO2, exportação — e, dentro das fases já
-entregues: o painel de UI do diagrama de Guyton e o teste automatizado de
-consistência do cruzamento das curvas (Fase 2, funções já existem em
-`guyton.ts`), e a segunda visualização do loop P-V com a pressão *medida*
-sobreposta à transmural (Fase 3, hoje só numérica no painel de métricas).
+valvares, presets clínicos, PVA/MVO2, exportação — e, do diagrama de
+Guyton (Fase 2): o cruzamento em X das curvas de retorno venoso/função
+cardíaca e o painel visual — investigado a fundo na Fase 3 (ver
+LIMITATIONS.md), mas ainda sem solução; a curva de função cardíaca
+isolada, por outro lado, já está validada como fiel à malha fechada
+(`guytonConsistency.test.ts`).
 
 ## Como rodar
 
@@ -53,7 +55,8 @@ instabilidade, validação analítica contra a fórmula fechada de
 acoplamento V-A (Sunagawa et al. 1983), regime estável dentro das faixas
 normais de referência, instrumentação de desempenho do solver, (Fase 2)
 igualdade de SV/DC entre VE e VD no circuito fechado e resposta da MSFP a
-volume estressado/FC, e (Fase 3) equalização das pressões diastólicas +
+volume estressado/FC, consistência da curva de função cardíaca varrida
+contra a malha fechada, e (Fase 3) equalização das pressões diastólicas +
 queda de SV sob tamponamento, e queda de SV com divergência
 transmural/medida sob PEEP.
 

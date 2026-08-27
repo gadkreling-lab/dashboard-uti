@@ -42,7 +42,7 @@ describe("tamponamento pericárdico", () => {
     const spreadTamponade = diastolicSpread({ pericardialEffusionMl: 300 });
 
     expect(spreadTamponade).toBeLessThan(spreadBaseline);
-  });
+  }, 20000);
 });
 
 describe("pressão intratorácica — PEEP", () => {

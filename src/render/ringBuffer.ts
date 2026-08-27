@@ -7,6 +7,10 @@
  *
  * Fase 2: além do canal do VE (vVe/pVe) e da pressão aórtica (pAo), guarda
  * também o canal do VD (vVd/pVd) — necessário para o segundo loop P-V.
+ * Fase 3: guarda também `pth` (pressão intratorácica no instante da
+ * amostra) — suficiente para reconstruir a pressão "medida" de qualquer
+ * câmara (transmural + pth) no render, sem precisar de canais extras por
+ * câmara (MODEL.md 4.4).
  */
 
 /** ~4 ciclos a 75 bpm em resolução de solver (dt≈0,3ms) — ver ARCHITECTURE.md Seção 5. */
@@ -19,6 +23,7 @@ export interface RingSample {
   pAo: number;
   vVd: number;
   pVd: number;
+  pth: number;
 }
 
 export class RingBuffer {
@@ -29,6 +34,7 @@ export class RingBuffer {
   private readonly pAo: Float32Array;
   private readonly vVd: Float32Array;
   private readonly pVd: Float32Array;
+  private readonly pth: Float32Array;
   private writeIndex = 0;
   private filledCount = 0;
 
@@ -40,15 +46,25 @@ export class RingBuffer {
     this.pAo = new Float32Array(capacity);
     this.vVd = new Float32Array(capacity);
     this.pVd = new Float32Array(capacity);
+    this.pth = new Float32Array(capacity);
   }
 
-  push(t: number, vVe: number, pVe: number, pAo: number, vVd: number, pVd: number): void {
+  push(
+    t: number,
+    vVe: number,
+    pVe: number,
+    pAo: number,
+    vVd: number,
+    pVd: number,
+    pth: number,
+  ): void {
     this.t[this.writeIndex] = t;
     this.vVe[this.writeIndex] = vVe;
     this.pVe[this.writeIndex] = pVe;
     this.pAo[this.writeIndex] = pAo;
     this.vVd[this.writeIndex] = vVd;
     this.pVd[this.writeIndex] = pVd;
+    this.pth[this.writeIndex] = pth;
     this.writeIndex = (this.writeIndex + 1) % this.capacity;
     if (this.filledCount < this.capacity) this.filledCount++;
   }
@@ -73,6 +89,7 @@ export class RingBuffer {
         pAo: this.pAo[idx],
         vVd: this.vVd[idx],
         pVd: this.pVd[idx],
+        pth: this.pth[idx],
       });
     }
   }
@@ -101,6 +118,7 @@ export class RingBuffer {
           pAo: this.pAo[idx],
           vVd: this.vVd[idx],
           pVd: this.pVd[idx],
+          pth: this.pth[idx],
         });
       }
     }
@@ -116,6 +134,7 @@ export class RingBuffer {
       pAo: this.pAo[idx],
       vVd: this.vVd[idx],
       pVd: this.pVd[idx],
+      pth: this.pth[idx],
     };
   }
 
