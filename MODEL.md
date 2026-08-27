@@ -118,10 +118,27 @@ aqui:
   paciente individual e normalizar `Emax` por tamanho corporal para comparar entre
   pacientes — nenhum dos dois é resolvido "de graça" pelo formalismo matemático.
 
+**Nota histórica curta (Kuhtz-Buschbeck et al. "Rediscovery of Otto Frank's
+contribution to science." J Mol Cell Cardiol. 2018;119:96-103, lido integralmente):**
+este artigo traduz e comenta publicações originais de Otto Frank (1895–1914) — o
+"Frank" do Frank-Starling — e não traz números novos para calibrar o modelo, mas
+confirma um ponto que já assumíamos implicitamente: no coração de rã de Frank, as
+curvas de pressão máxima isovolumétrica e ejetante (isotônica) **divergiam
+consideravelmente** — por isso o diagrama original de Frank tinha uma *família* de
+curvas de "máximos de contração pós-carregada" dependente da pré-carga, não uma
+única reta. A simplificação que usamos (uma única ESPVR, válida tanto para
+contrações isovolumétricas quanto ejetantes) só se tornou defensável décadas depois,
+quando Suga & Yamakoshi (1977, citado no artigo) mostraram que, **no ventrículo
+canino** (mamífero, diferente do coração de rã), as pressões máximas isovolumétricas
+e ejetantes de fato coincidem numa única curva — é essa a base empírica real por trás
+da nossa Seção 1.2, não apenas uma convenção adotada por conveniência.
+
 **Fonte:** Sagawa K. "The ventricular pressure-volume diagram revisited." Circ Res.
 1978;43(5):677-687 (lido integralmente — ver acima); Kass DA, Beyar R, et al.
-Circulation. 1987 (single beat Ees clínico); Deranged Physiology — "Ventricular
-pressure-volume loop" e "Ees" (Yartsev).
+Circulation. 1987 (single beat Ees clínico); Kuhtz-Buschbeck JP, Drake-Holland A,
+Noble MIM, Lohff B, Schaefer J. J Mol Cell Cardiol. 2018;119:96-103 (lido
+integralmente, ver nota acima); Deranged Physiology — "Ventricular pressure-volume
+loop" e "Ees" (Yartsev).
 
 ### 1.3 EDPVR — relação diastólica final
 
@@ -1172,45 +1189,51 @@ o texto acima, não só citadas de memória):**
     condutância; confirma alta linearidade/reprodutibilidade da ESPVR (r²=0,98) e
     valores caninos de `Ees`/`V0` consistentes com os já citados (Sagawa 1978,
     Sunagawa 1983) — sem mudança de conteúdo do modelo, citado por completude.
+16. ✅ Kuhtz-Buschbeck JP, Drake-Holland A, Noble MIM, Lohff B, Schaefer J.
+    "Rediscovery of Otto Frank's contribution to science." J Mol Cell Cardiol.
+    2018;119:96-103. Artigo histórico/biográfico (traduções comentadas de Otto
+    Frank, 1895–1914) — sem números novos para o modelo; fonte da nota histórica
+    sobre a base empírica (Suga & Yamakoshi 1977) de tratar a ESPVR como uma única
+    reta válida para contrações isovolumétricas e ejetantes (Seção 1.2).
 
 **Demais referências (citadas por conhecimento de formalismo consolidado; ainda não
 verificadas contra o PDF primário — sinalizadas para revisão à medida que mais artigos
 forem enviados, ou antes do trecho de código correspondente ser escrito):**
 
-16. Suga H, Sagawa K, Shoukas AA. Circ Res. 1973;32:314-322 (formalismo TVE original).
-17. Sagawa K, Maughan L, Suga H, Sunagawa K. *Cardiac Contraction and the
+17. Suga H, Sagawa K, Shoukas AA. Circ Res. 1973;32:314-322 (formalismo TVE original).
+18. Sagawa K, Maughan L, Suga H, Sunagawa K. *Cardiac Contraction and the
     Pressure-Volume Relationship*. Oxford University Press, 1988.
-18. Klotz S, Dickstein ML, Burkhoff D. Nat Protoc. 2007;2(9):2152-2158 (single-beat
+19. Klotz S, Dickstein ML, Burkhoff D. Nat Protoc. 2007;2(9):2152-2158 (single-beat
     EDPVR) — coeficientes de regressão ainda a confirmar contra a fonte antes de
     codificar essa parte.
-19. Klotz S et al. Am J Physiol Heart Circ Physiol. 2006;291:H403-H412.
-20. Stergiopulos N, Meister JJ, Westerhof N — formalização double-Hill de e(t).
-21. Westerhof N, Lambert JW, Noordergraaf A. J Appl Physiol. 1971 (Windkessel).
-22. Westerhof N, Lankhaar JW, Westerhof BE. Med Biol Eng Comput. 2009 (revisão
+20. Klotz S et al. Am J Physiol Heart Circ Physiol. 2006;291:H403-H412.
+21. Stergiopulos N, Meister JJ, Westerhof N — formalização double-Hill de e(t).
+22. Westerhof N, Lambert JW, Noordergraaf A. J Appl Physiol. 1971 (Windkessel).
+23. Westerhof N, Lankhaar JW, Westerhof BE. Med Biol Eng Comput. 2009 (revisão
     Windkessel).
-23. Guyton AC. Physiol Rev. 1955 (curvas de retorno venoso/função cardíaca).
-24. Rothe CF. Physiol Rev. 1983 (capacitância venosa, volume não estressado).
-25. Sunagawa K, Maughan WL, Sagawa K. Circ Res. 1985 (resistência arterial ótima —
+24. Guyton AC. Physiol Rev. 1955 (curvas de retorno venoso/função cardíaca).
+25. Rothe CF. Physiol Rev. 1983 (capacitância venosa, volume não estressado).
+26. Sunagawa K, Maughan WL, Sagawa K. Circ Res. 1985 (resistência arterial ótima —
     artigo irmão do item 4 acima, ainda não lido na íntegra).
-26. Burkhoff D, Sagawa K. Am J Physiol. 1986 (eficiência ventricular).
-27. Santamore WP, Burkhoff D. Am J Physiol. 1991 (interdependência ventricular).
-28. Beyar R, Dong SJ, Smith ER, et al. Am J Physiol. 1993 (modelo de septo).
-29. Kass DA, Beyar R et al. Circulation. 1987 (Ees single-beat clínico).
-30. Deranged Physiology (Alex Yartsev) — capítulos de Cardiovascular System citados
+27. Burkhoff D, Sagawa K. Am J Physiol. 1986 (eficiência ventricular).
+28. Santamore WP, Burkhoff D. Am J Physiol. 1991 (interdependência ventricular).
+29. Beyar R, Dong SJ, Smith ER, et al. Am J Physiol. 1993 (modelo de septo).
+30. Kass DA, Beyar R et al. Circulation. 1987 (Ees single-beat clínico).
+31. Deranged Physiology (Alex Yartsev) — capítulos de Cardiovascular System citados
     ao longo do documento (PV loops, Ees, EDPVR, retorno venoso, interdependência
     ventricular, efeitos da ventilação mecânica). Consultado para calibrar faixas de
     valores e sequência pedagógica; conceitos parafraseados, não copiados.
-31. EMCrit/PulmCrit — episódios com Daniel Burkhoff sobre loops P-V e suporte
+32. EMCrit/PulmCrit — episódios com Daniel Burkhoff sobre loops P-V e suporte
     circulatório mecânico; conteúdo de choque/fluidos/VD. Consultado para calibrar
     a ênfase clínica dos presets (Fase 4) e a lista de "o que intensivista quer ver".
     Conceitos parafraseados.
 
 **Nota de processo:** o item 9 (Pasipoularides 2013) e o item 14 (Bastos/Burkhoff
 2020) só foram lidos parcialmente — reconfirmar se mais detalhe for necessário além
-do já incorporado. Os itens 18, 20 e 30–31 serão **reconfirmados via busca web ou
+do já incorporado. Os itens 19, 21 e 31–32 serão **reconfirmados via busca web ou
 PDF primário** no início da implementação de cada parte correspondente (curva de
 Klotz na Fase 2, presets clínicos na Fase 4), em vez de agora. Os demais itens não
-marcados ✅ (16, 17, 19, 21–29) são formalismo matemático padrão amplamente
+marcados ✅ (17, 18, 20, 22–30) são formalismo matemático padrão amplamente
 reproduzido em múltiplas fontes secundárias que já verifiquei com confiança
 suficiente para virar código, e ficarão sujeitos a nova conferência se algum dos
 próximos PDFs anexados os cobrir diretamente.
