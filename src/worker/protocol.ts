@@ -55,6 +55,10 @@ export const METRICS_FIELDS = [
   "pamP",
   "pvc",
   "pcp",
+  "edpVeTransmural",
+  "edpVeMeasured",
+  "raMeanTransmural",
+  "raMeanMeasured",
 ] as const;
 export type MetricsField = (typeof METRICS_FIELDS)[number];
 export const METRICS_COUNT = METRICS_FIELDS.length;

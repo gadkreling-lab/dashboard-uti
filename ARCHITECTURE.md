@@ -271,6 +271,55 @@ recalibrada para o circuito de 8 compartimentos):**
   a dinâmica).
 - MSFP por parada virtual cai na faixa clássica (~4–15 mmHg).
 
+### Fase 3 (entregue) — interdependência ventricular, pericárdio, Pth
+
+**Modelo físico ativo (além de tudo da Fase 2):**
+- `interdependence.ts` (novo): `solveSeptalShift` (Newton-Raphson com
+  fallback de bisseção por expansão de bracket — ver MODEL.md 4.2),
+  `pericardialPressure`, `intrathoracicPressure`.
+- `circulation.ts` reescrito: pressões do VE/VD passam pelo balanço septal
+  antes de virar pressão transmural; pericárdio somado às 4 câmaras; `Pth`
+  soma-se às pressões "medidas" e entra nos 2 fluxos que cruzam a fronteira
+  torácica (retorno venoso, ejeção aórtica) — ver MODEL.md 4.4.
+- `valves.ts`: condutância suavizada (blend sigmoide em torno de `ΔP=0`, não
+  mais uma chave `max(0,ΔP)/R` abrupta) — necessário para estabilidade sob
+  restrição pericárdica (gradientes AV comprimidos perto de zero).
+- `chambers.ts`: `pesDerivative`/`pedDerivative`/`chamberPressureDerivative`
+  (novo) — usadas pelo Newton-Raphson septal.
+- `metrics.ts`/`protocol.ts`/`simWorker.ts`: `edpVeTransmural`/
+  `edpVeMeasured`/`raMeanTransmural`/`raMeanMeasured` (4 métricas novas,
+  transmural vs. medida sempre em par).
+
+**Fragilidade numérica descoberta e mitigada nesta fase (ver MODEL.md
+decisões D7/D8 e `LIMITATIONS.md` para o relato completo da investigação):**
+o RK4 de passo fixo divergia sob combinações de tônus venoso alto +
+pericárdio ativo, mesmo depois de corrigir um bug real no fallback de
+bisseção do solver septal (guarda de sinal invertida) — a causa raiz era
+estrutural (pericárdio acopla os 4 volumes de câmara simultaneamente) e
+exigiu recalibrar `λp` (10× mais suave) e suavizar o modelo de válvula, não
+só ajustar `Ees_spt`.
+
+**UI da Fase 3 (além de tudo da Fase 2):**
+- Painel de métricas: seção "Transmural vs. medida" (EDP do VE, pressão
+  média do AD, sempre os dois lado a lado).
+- Sliders novos: rigidez septal (`Ees_spt`), efusão pericárdica
+  (tamponamento), modo de ventilação (espontânea/PEEP) com slider de PEEP
+  condicional.
+- **Não adicionado ainda:** segundo painel de loop P-V mostrando a pressão
+  *medida* sobreposta à transmural (o loop desenhado usa a pressão
+  transmural das câmaras, que já inclui septo+pericárdio, mas não soma
+  `Pth`) — a comparação transmural/medida fica só no painel de métricas
+  numérico por enquanto.
+
+**Testes da Fase 3 (`closedLoopFase3.test.ts`):**
+- Tamponamento (efusão 300 mL) → ↓SV e convergência das 4 pressões
+  diastólicas transmurais (espalhamento max-min menor que o basal).
+- PEEP (10 mmHg, aplicado a uma simulação já assentada — ver nota de
+  metodologia no próprio teste) → ↓SV, pressão de enchimento do AD *medida*
+  sobe, e a *transmural* sobe bem menos (ou cai) que a medida — a assinatura
+  que prova que a separação transmural/medida está implementada
+  corretamente, não só que alguma pressão subiu.
+
 ## 8. Riscos e mitigação (desempenho no MacBook Air i5 dual-core)
 
 - **Risco:** RK4 a 0,2 ms de passo com 2 ciclos/s exige ~1,7M-4,2M passos/s conforme o

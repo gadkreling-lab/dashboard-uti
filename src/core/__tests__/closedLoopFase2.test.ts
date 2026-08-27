@@ -67,7 +67,7 @@ describe("MSFP (pressão média de enchimento sistêmico)", () => {
 
     const rel = Math.abs(msfpHigh - msfpLow) / msfpLow;
     expect(rel).toBeLessThan(0.2);
-  });
+  }, 20000);
 
   it("a MSFP dinâmica (parada virtual) fica na faixa fisiológica clássica (~4-15 mmHg)", () => {
     const sim = settledSimulation({}, 20);

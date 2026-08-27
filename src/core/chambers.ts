@@ -40,6 +40,21 @@ export function ped(
   return p0 * (Math.exp(lambda * (v - v0d)) - 1);
 }
 
+/** dPes/dV — usada pelo solver de interdependência ventricular (MODEL.md 4.2, Fase 3). */
+export function pesDerivative(
+  v: mL,
+  ees: mmHg_per_mL,
+  v0: mL,
+  alpha: number,
+): number {
+  return ees + 2 * alpha * (v - v0);
+}
+
+/** dPed/dV — usada pelo solver de interdependência ventricular (MODEL.md 4.2, Fase 3). */
+export function pedDerivative(v: mL, p0: mmHg, lambda: per_mL, v0d: mL): number {
+  return p0 * lambda * Math.exp(lambda * (v - v0d));
+}
+
 /**
  * Duração sistólica Tsys = k·√(RR) (decisão D3, MODEL.md 1.4).
  * `rr` é o intervalo RR em segundos (60/FC).
@@ -161,4 +176,27 @@ export function chamberPressure(
   const pSys = pes(v, ees, v0, espvrAlpha);
   const pDia = ped(v, p0, lambda, v0d);
   return e * pSys + (1 - e) * pDia;
+}
+
+/**
+ * dP/dV da câmara no instante `t` — usada pelo Newton-Raphson do solver de
+ * interdependência ventricular (MODEL.md 4.2, Fase 3): a função de pressão
+ * da câmara é estritamente crescente em `V` (ambas `Pes`/`Ped` crescentes),
+ * o que garante unicidade da raiz do balanço septal.
+ */
+export function chamberPressureDerivative(
+  v: mL,
+  t: s,
+  activationParams: ActivationParams,
+  ees: mmHg_per_mL,
+  v0: mL,
+  espvrAlpha: number,
+  p0: mmHg,
+  lambda: per_mL,
+  v0d: mL,
+): number {
+  const e = activation(t, activationParams);
+  const dPSys = pesDerivative(v, ees, v0, espvrAlpha);
+  const dPDia = pedDerivative(v, p0, lambda, v0d);
+  return e * dPSys + (1 - e) * dPDia;
 }

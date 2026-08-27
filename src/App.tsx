@@ -18,7 +18,7 @@ export default function App() {
   return (
     <div className="app">
       <header className="app-header">
-        <h1>Simulador de Loops Pressão-Volume — Fase 2</h1>
+        <h1>Simulador de Loops Pressão-Volume — Fase 3</h1>
         <p className="disclaimer">
           Ferramenta educacional. Não validada para decisão clínica em pacientes
           individuais.

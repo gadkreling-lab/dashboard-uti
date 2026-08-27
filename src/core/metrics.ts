@@ -16,9 +16,12 @@ export interface BeatSamples {
   t: Float64Array;
   vVe: Float64Array;
   pVe: Float64Array;
+  pVeMeasured: Float64Array;
   pAo: Float64Array;
   vVd: Float64Array;
   pVd: Float64Array;
+  pAd: Float64Array;
+  pAdMeasured: Float64Array;
   pPa: Float64Array;
   pSv: Float64Array;
   pPv: Float64Array;
@@ -34,9 +37,12 @@ export function recordBeat(sim: Simulation, beatDuration: s): BeatSamples {
   const t = new Float64Array(n);
   const vVe = new Float64Array(n);
   const pVe = new Float64Array(n);
+  const pVeMeasured = new Float64Array(n);
   const pAo = new Float64Array(n);
   const vVd = new Float64Array(n);
   const pVd = new Float64Array(n);
+  const pAd = new Float64Array(n);
+  const pAdMeasured = new Float64Array(n);
   const pPa = new Float64Array(n);
   const pSv = new Float64Array(n);
   const pPv = new Float64Array(n);
@@ -52,15 +58,18 @@ export function recordBeat(sim: Simulation, beatDuration: s): BeatSamples {
     t[i] = sim.t;
     vVe[i] = sim.state[IDX_V_VE];
     pVe[i] = q.pVe;
+    pVeMeasured[i] = q.pVeMeasured;
     pAo[i] = q.pAo;
     vVd[i] = sim.state[IDX_V_VD];
     pVd[i] = q.pVd;
+    pAd[i] = q.pAd;
+    pAdMeasured[i] = q.pAdMeasured;
     pPa[i] = q.pPa;
     pSv[i] = q.pSv;
     pPv[i] = q.pPv;
   }
 
-  return { t, vVe, pVe, pAo, vVd, pVd, pPa, pSv, pPv };
+  return { t, vVe, pVe, pVeMeasured, pAo, vVd, pVd, pAd, pAdMeasured, pPa, pSv, pPv };
 }
 
 export interface BeatMetrics {
@@ -85,6 +94,11 @@ export interface BeatMetrics {
   pamP: mmHg; // PAP média
   pvc: mmHg; // pressão média do compartimento venoso sistêmico
   pcp: mmHg; // pressão média do compartimento venoso pulmonar (proxy de PCP/wedge)
+  // Interdependência/pericárdio/Pth (Fase 3, MODEL.md 4.2-4.4).
+  edpVeTransmural: mmHg; // pressão do VE no fim da diástole — transmural (o que o solver usa)
+  edpVeMeasured: mmHg; // idem, + Pth — o que um cateter zerado à atmosfera leria
+  raMeanTransmural: mmHg; // pressão média do AD (aproximação de "PVC") — transmural
+  raMeanMeasured: mmHg; // idem, + Pth
 }
 
 function maxOf(arr: Float64Array): number {
@@ -101,6 +115,17 @@ function meanOf(arr: Float64Array): number {
   let sum = 0;
   for (let i = 0; i < arr.length; i++) sum += arr[i];
   return sum / arr.length;
+}
+function argmaxOf(arr: Float64Array): number {
+  let m = -Infinity;
+  let idx = 0;
+  for (let i = 0; i < arr.length; i++) {
+    if (arr[i] > m) {
+      m = arr[i];
+      idx = i;
+    }
+  }
+  return idx;
 }
 
 export function computeBeatMetrics(
@@ -138,6 +163,12 @@ export function computeBeatMetrics(
   const pvc = meanOf(samples.pSv);
   const pcp = meanOf(samples.pPv);
 
+  const edIdx = argmaxOf(samples.vVe);
+  const edpVeTransmural = samples.pVe[edIdx];
+  const edpVeMeasured = samples.pVeMeasured[edIdx];
+  const raMeanTransmural = meanOf(samples.pAd);
+  const raMeanMeasured = meanOf(samples.pAdMeasured);
+
   return {
     edv,
     esv,
@@ -159,6 +190,10 @@ export function computeBeatMetrics(
     pamP,
     pvc,
     pcp,
+    edpVeTransmural,
+    edpVeMeasured,
+    raMeanTransmural,
+    raMeanMeasured,
   };
 }
 
@@ -193,6 +228,14 @@ export interface CycleMetricsTracker {
   countPSv: number;
   sumPPv: number;
   countPPv: number;
+  // Interdependência/pericárdio/Pth (Fase 3): "edp" = valor de pVe/pVeMeasured
+  // no instante em que vVe atinge seu máximo do ciclo corrente (fim da
+  // diástole) — atualizado junto com maxVVe para não precisar reprocessar.
+  edpVeTransmural: number;
+  edpVeMeasured: number;
+  sumPAd: number;
+  sumPAdMeasured: number;
+  countPAd: number;
   last: BeatMetrics | null;
 }
 
@@ -219,6 +262,11 @@ export function createCycleMetricsTracker(): CycleMetricsTracker {
     countPSv: 0,
     sumPPv: 0,
     countPPv: 0,
+    edpVeTransmural: Number.NaN,
+    edpVeMeasured: Number.NaN,
+    sumPAd: 0,
+    sumPAdMeasured: 0,
+    countPAd: 0,
     last: null,
   };
 }
@@ -242,6 +290,9 @@ export function updateCycleMetricsTracker(
   pPa: mmHg,
   pSv: mmHg,
   pPv: mmHg,
+  pVeMeasured: mmHg,
+  pAd: mmHg,
+  pAdMeasured: mmHg,
 ): void {
   const cycleIndex = Math.floor(t / period);
   if (tr.cycleIndex === -1) {
@@ -275,6 +326,10 @@ export function updateCycleMetricsTracker(
       pamP: tr.countPPa > 0 ? tr.sumPPa / tr.countPPa : Number.NaN,
       pvc: tr.countPSv > 0 ? tr.sumPSv / tr.countPSv : Number.NaN,
       pcp: tr.countPPv > 0 ? tr.sumPPv / tr.countPPv : Number.NaN,
+      edpVeTransmural: tr.edpVeTransmural,
+      edpVeMeasured: tr.edpVeMeasured,
+      raMeanTransmural: tr.countPAd > 0 ? tr.sumPAd / tr.countPAd : Number.NaN,
+      raMeanMeasured: tr.countPAd > 0 ? tr.sumPAdMeasured / tr.countPAd : Number.NaN,
     };
     tr.cycleIndex = cycleIndex;
     tr.maxVVe = -Infinity;
@@ -295,9 +350,18 @@ export function updateCycleMetricsTracker(
     tr.countPSv = 0;
     tr.sumPPv = 0;
     tr.countPPv = 0;
+    tr.edpVeTransmural = Number.NaN;
+    tr.edpVeMeasured = Number.NaN;
+    tr.sumPAd = 0;
+    tr.sumPAdMeasured = 0;
+    tr.countPAd = 0;
   }
 
-  if (vVe > tr.maxVVe) tr.maxVVe = vVe;
+  if (vVe > tr.maxVVe) {
+    tr.maxVVe = vVe;
+    tr.edpVeTransmural = pVe;
+    tr.edpVeMeasured = pVeMeasured;
+  }
   if (vVe < tr.minVVe) tr.minVVe = vVe;
   if (pAo > tr.maxPAo) tr.maxPAo = pAo;
   if (pAo < tr.minPAo) tr.minPAo = pAo;
@@ -314,6 +378,9 @@ export function updateCycleMetricsTracker(
   tr.countPSv += 1;
   tr.sumPPv += pPv;
   tr.countPPv += 1;
+  tr.sumPAd += pAd;
+  tr.sumPAdMeasured += pAdMeasured;
+  tr.countPAd += 1;
 
   if (tr.prevPVe !== null && tr.prevT !== null) {
     const dt = t - tr.prevT;

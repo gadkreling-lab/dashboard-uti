@@ -1,10 +1,10 @@
 # MODEL.md — Fisiologia e equações do simulador de loops P-V
 
-Status: **Fase 2 concluída** (circuito fechado completo — VE, VD, AE, AD,
-circulação pulmonar, compartimentos venosos sistêmico/pulmonar com volume
-estressado/não-estressado, MSFP e diagrama de Guyton derivados da simulação —
-ver `src/core`, `src/worker`, `src/render`, `src/ui`, e o resumo de entrega no
-histórico do projeto). Este documento especifica o modelo matemático
+Status: **Fase 3 concluída** (interdependência ventricular via septo,
+pericárdio, pressão intratorácica com separação transmural/medida — ver
+`src/core/interdependence.ts`, `src/core`, `src/worker`, `src/render`,
+`src/ui`, e o resumo de entrega no histórico do projeto). Este documento
+especifica o modelo matemático
 completo (incluindo partes que só serão *implementadas* nas Fases 2 em diante), os
 parâmetros com seus valores default/faixas/fontes, e as decisões de modelagem onde
 havia mais de uma opção defensável na literatura.
@@ -605,7 +605,7 @@ por parada virtual) está implementada e testada (`computeMsfpAlgebraic`,
 
 ---
 
-## 4. Acoplamento e interações (Fase 3 — documentado agora, não implementado ainda)
+## 4. Acoplamento e interações (Fase 3 — implementado)
 
 ### 4.1 Elastância arterial efetiva e acoplamento V-A
 
@@ -780,6 +780,29 @@ elastâncias/septo mais citado neste contexto); Beyar R, Dong SJ, Smith ER, et a
 "Ventricular interaction and septal deformation: a model compensating for
 material property changes." Am J Physiol. 1993.
 
+**Decisão de modelagem — D7 (septo como mola linear, não TVE completa):**
+havia duas opções defensáveis para representar a elastância septal: (a) uma
+TVE septal completa, com o mesmo gerador `e(t)` do VE/VD (mais fiel aos
+modelos Beyar/Santamore originais, captura diferença sístole/diástole); ou
+(b) uma "mola" linear simples, `Ees_spt` constante. Implementamos (b) —
+`v_spt` resolvido por Newton-Raphson a cada estágio do RK4 a partir do
+balanço `P_VE(V_VE−v_spt) − P_VD(V_VD+v_spt) − Ees_spt·v_spt = 0`
+(estritamente monotônico em `v_spt`, raiz única garantida). Trade-off
+explícito: (b) não diferencia interação sistólica de diastólica por
+construção — mas o deslocamento diastólico agudo que este mecanismo existe
+para capturar (Glantz & Parmley 1978, abaixo) ocorre de qualquer forma,
+porque é a carga do VD que muda predominantemente em diástole, não uma
+propriedade do septo que dependeria da fase do ciclo. `src/core/interdependence.ts`.
+
+**Nota de calibração (investigação empírica):** `Ees_spt` baixo (testado até
+~5 mmHg/mL) deixa o septo absorver o gradiente de pressão VE-VD *normal* de
+cada batimento (não só sobrecargas anormais — a diferença de pressão
+sistólica VE/VD é fisiologicamente enorme, ~100 vs. ~25 mmHg), produzindo
+deslocamentos de dezenas de mL e instabilidade numérica. Calibrado para
+`Ees_spt=80` (faixa 10–300) — mantém PAS/PAD/DC/EF e SV_VE≈SV_VD dentro de
+~1% dos valores calibrados da Fase 2 no regime normal (interdependência
+quase inerte), engajando visivelmente sob sobrecarga de volume do VD.
+
 **Confirmação importante da prioridade da Fase 3 (Glantz & Parmley. "Factors which
 affect the diastolic pressure-volume curve." Circ Res. 1978;42(2):171-180, lido
 integralmente):** esta é uma revisão clássica que testa sistematicamente **5
@@ -832,6 +855,33 @@ tempo (mesma família funcional da EDPVR, aplicada ao saco pericárdico) — usa
 Burkhoff/HARVI e descrito em Deranged Physiology, "Cardiac tamponade"; Glantz &
 Parmley. Circ Res. 1978;42(2):171-180 (lido integralmente, ver acima).
 
+**Decisão de modelagem — D8 (`λp` recalibrado 10× mais suave que o
+documentado):** o par originalmente especificado (`P0p=0,2`, `λp=0,02`, mesma
+ordem de grandeza da EDPVR de câmara individual) desestabiliza o RK4 de passo
+fixo assim que o volume cardíaco total ultrapassa `V0p` por uma margem
+modesta — investigado isolando cada mecanismo novo da Fase 3 (interdependência
+septal, pericárdio, suavização de válvula): só o pericárdio, isolado, já
+reproduz a instabilidade, mesmo com o septo quase rígido. A causa é
+estrutural, não um bug pontual: a exponencial do pericárdio soma **os 4
+volumes de câmara simultaneamente** (ao contrário da EDPVR, que depende só do
+volume da própria câmara), criando um acoplamento com contribuição em todas
+as 4 equações de estado a partir do mesmo termo — um Jacobiano
+qualitativamente mais "rígido" que qualquer EDPVR isolada. `λp` recalibrado
+para `200` (Seção 7.3) mantém a derivada da exponencial dentro do regime que
+o RK4 integra establemente, ao custo de um sinal fisiológico mais gradual do
+que a calibração original daria (não "explosivo" a partir de um certo
+volume). Efeito colateral relacionado: sob restrição pericárdica os
+gradientes atrioventriculares ficam comprimidos perto de zero, expondo o
+"canto" do modelo de válvula diodo (Seção 2.1) — daí a suavização introduzida
+em `valves.ts` (ver `LIMITATIONS.md`).
+
+`pericardialEffusionMl` (slider de tamponamento) soma-se ao volume cardíaco
+total como volume "extra" comprimindo o coração — não participa da dinâmica
+de fluxo do circuito (não é sangue circulante). Faixa reduzida para 0–500 mL
+(o RK4 diverge acima disso mesmo com `λp` recalibrado — ver nota de
+calibração em `params.ts`), suficiente para demonstrar tamponamento
+qualitativamente (`closedLoopFase3.test.ts`).
+
 ### 4.4 Pressão intratorácica e pressão transmural vs. medida
 
 ```
@@ -855,6 +905,39 @@ intratorácica aparece — nunca só um dos dois.
 cardiovascular system"; Jardin F, Vieillard-Baron A — literatura de interação
 cardiopulmonar em ventilação mecânica (base conceitual para a separação
 transmural/medida, tema recorrente em EMCrit/PulmCrit sobre PEEP e pré-carga).
+
+**Nota de implementação — onde `Pth` entra nas equações de fluxo:** átrios,
+ventrículos e a vasculatura pulmonar (`V_pa`, `V_pv`) são intratorácicos;
+`V_ao` e `V_sv` (o grosso das árvores arterial/venosa sistêmicas) são
+tratados como extratorácicos (simplificação — a raiz da aorta e a veia cava
+proximal são tecnicamente intratorácicas, mas a maior parte de cada leito não
+é). Isso significa que só os **dois fluxos que cruzam a fronteira torácica**
+— retorno venoso (`V_sv → AD`) e ejeção aórtica (VE `→` `V_ao`) — precisam
+somar `Pth` no lado intratorácico para ficar na mesma referência atmosférica
+do lado extratorácico; os demais fluxos (mitral, tricúspide, pulmonar,
+`qPulmPeripheral`, `qPulmVenous`, `qSystemic`) conectam dois pontos do mesmo
+referencial e `Pth` cancela identicamente na diferença de pressão. É esse
+mecanismo — não uma alteração direta da relação P-V da câmara — que faz
+`↑Pth` reduzir o retorno venoso efetivo mesmo com o solver integrando as
+relações ESPVR/EDPVR em termos transmurais. `src/core/circulation.ts`.
+
+`Pth` modo PEEP implementado como degrau constante puro (não uma forma de
+onda retangular com componente inspiratório adicional) — a simplificação que
+o próprio MODEL.md já autorizava ("suficiente para o teste de validação
+pedido"). Modo espontâneo: cosseno elevado (`Pth = baseline −
+amplitude·(1−cos(2π·f_resp·t))/2`), sempre ≤ baseline, mais negativo na
+inspiração. `pthAmplitude` default = 0 (inerte) para preservar o regime
+calibrado nas Fases 1/2 quando o usuário não mexe no controle de ventilação.
+
+**Nota de calibração — fragilidade sob PEEP (investigação empírica):**
+aplicar PEEP a partir de um estado *recém-criado* (volumes iniciais, não
+convergidos) produz um transiente inicial grande o bastante para derrubar o
+RK4 nos primeiros ~0,2 s, independente da magnitude do PEEP (mesmo 3 mmHg
+falha) — o retorno venoso reverte abruptamente antes de o AD acumular volume
+suficiente para absorver o choque. A partir de um estado **já em regime
+estável**, PEEP até 10 mmHg é estável (testado; usado em
+`closedLoopFase3.test.ts`); PEEP=15 mmHg desestabiliza mesmo assim — ver
+`LIMITATIONS.md`.
 
 ---
 
@@ -1137,21 +1220,27 @@ forçado para dentro da faixa porque fazer isso exigia reduzir
 (compartimentos acoplados) — registrado como uma limitação conhecida do
 ajuste atual, não corrigido às cegas (ver `LIMITATIONS.md`).
 
-### 7.3 Válvulas, pericárdio, torácico (documentado agora, ativado nas Fases 3–4)
+### 7.3 Válvulas (ativo desde a Fase 1), pericárdio/interdependência/torácico (Fase 3), MVO2 (documentado agora, Fase 4)
 
 | Parâmetro | Default | Faixa | Unidade | Fonte |
 |---|---|---|---|---|
 | R_forward (cada válvula nativa) | 0,003–0,01 | 0,001–5,0 | mmHg·s/mL | Baixo = valva pouco obstrutiva; ↑↑ simula estenose severa |
 | R_regurg (cada válvula) | 1000 (≈ competente) | 0,05–1000 | mmHg·s/mL | ↓ = regurgitação mais severa |
-| L (inertância aórtica) | 0,0005–0,001 | 0,0001–0,005 | mmHg·s²/mL | Faixa usada em modelos lumped-parameter para reproduzir dP/dt e formato de onda de fluxo realistas |
-| P0p / λp (pericárdio) | 0,2 / 0,02 | — | mmHg / 1/mL | Análogo ao EDPVR, aplicado ao volume cardíaco total |
-| Pth basal | 0 | −10–+30 | mmHg | 0 = referência atmosférica; negativo = inspiração espontânea; positivo = PEEP |
+| L (inertância aórtica) | 0,0005–0,001 | 0,0001–0,005 | mmHg·s²/mL | Faixa usada em modelos lumped-parameter para reproduzir dP/dt e formato de onda de fluxo realistas — ainda não implementada (ver LIMITATIONS.md) |
+| Ees_spt (rigidez septal) | 80 | 10–300 | mmHg/mL | Decisão D7 — calibrado empiricamente na Fase 3, ver Seção 4.2 |
+| P0p (pericárdio) | 0,2 | 0,05–1,0 | mmHg | Fator de escala da exponencial pericárdica |
+| λp (pericárdio) | 200 | 100–400 | 1/mL | Decisão D8 — recalibrado 10× mais suave que o documentado originalmente (0,02); ver Seção 4.3 |
+| V0p (pericárdio) | 450 | 200–700 | mL | Volume cardíaco total acima do qual o pericárdio começa a restringir |
+| Efusão pericárdica | 0 | 0–500 | mL | Slider de tamponamento; faixa reduzida por estabilidade numérica, ver Seção 4.3 |
+| Pth basal (modo espontâneo) | 0 | −10–+5 | mmHg | Referência atmosférica antes da oscilação respiratória |
+| Amplitude de Pth (espontâneo) | 0 | 0–15 | mmHg | 0 = inerte por default; liga a oscilação respiratória via slider |
+| PEEP (modo mecânico) | 0 | 0–30 | mmHg | Degrau constante; ver nota de calibração de fragilidade na Seção 4.4 |
 | MVO2: coeficiente `a` | 1,53×10⁻⁵ | 1,3×10⁻⁵–2,0×10⁻⁵ | mL O2/(mmHg·mL) | Valor replicado em 2 fontes independentes (Khalafbeigui/Suga/Sagawa 1979 e Suga/Hayashi/Shirahata 1981, mesmos 13 corações caninos), ver Seção 6 |
 | MVO2: intercepto `b` | 0,017 | 0,01–0,025 | mL O2/batimento | Média dos dois interceptos replicados (0,015 e 0,019). **Rotulado na UI como "canino, não normalizado por BSA humana"**; sem correlação estabelecida com Ees em nenhuma das duas fontes (ver Seção 6) |
 
 ---
 
-## 8. Resumo das decisões de modelagem com trade-off explícito (D1–D6)
+## 8. Resumo das decisões de modelagem com trade-off explícito (D1–D8)
 
 - **D1 — fator de conversão para dyn·s·cm⁻⁵ (revisado após feedback):** minha
   correção original estava incompleta — não é "1333, não 80", são **os dois, para
@@ -1195,6 +1284,19 @@ ajuste atual, não corrigido às cegas (ver `LIMITATIONS.md`).
   consolidada (Sagawa/Suga/Klotz), e a calibração contra dados humanos reais (Zile
   2004) confirma que reproduz a faixa normal→HFpEF corretamente sem precisar da
   complexidade adicional do modelo sigmoidal de 5 parâmetros (Seção 1.3).
+- **D7 — septo interventricular como mola linear, não TVE completa (Fase 3):**
+  ver Seção 4.2 para a derivação e o trade-off completo. Resumo: `Ees_spt`
+  constante mantém o balanço de pressão estritamente monotônico (raiz única
+  garantida no Newton-Raphson) e captura o deslocamento diastólico agudo que
+  interessa (Glantz & Parmley 1978) sem precisar sincronizar a rigidez septal
+  com a fase do ciclo — ao custo de não diferenciar interação sistólica de
+  diastólica.
+- **D8 — `λp` do pericárdio recalibrado 10× mais suave que o documentado
+  originalmente (Fase 3):** ver Seção 4.3 para a investigação completa.
+  Resumo: `P0p=0,2`/`λp=0,02` (valores originais) desestabilizam o RK4 de
+  passo fixo porque a exponencial pericárdica acopla os 4 volumes de câmara
+  simultaneamente (diferente de qualquer EDPVR isolada) — `λp=200` mantém a
+  derivada dentro do regime integrável, ao custo de um sinal mais gradual.
 
 ---
 

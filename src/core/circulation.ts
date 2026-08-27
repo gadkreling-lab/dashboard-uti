@@ -1,16 +1,31 @@
 /**
- * Circuito fechado da Fase 2: 4 câmaras (VE, VD, AE, AD), 4 válvulas
- * (mitral, aórtica, tricúspide, pulmonar), Windkessel sistêmico de 3
- * elementos (Zc, Ca, Rp), Windkessel pulmonar de 2 elementos (RpPulm,
- * CaPulm — sem Zc próprio documentado, MODEL.md 3.3), e compartimentos
- * venosos sistêmico/pulmonar com volume estressado/não-estressado
- * (MODEL.md 3.2–3.4).
+ * Circuito fechado da Fase 3: 4 câmaras (VE, VD, AE, AD) com interdependência
+ * ventricular via septo (MODEL.md 4.2), pericárdio (4.3) e pressão
+ * intratorácica/transmural-vs-medida (4.4), 4 válvulas (mitral, aórtica,
+ * tricúspide, pulmonar), Windkessel sistêmico de 3 elementos (Zc, Ca, Rp),
+ * Windkessel pulmonar de 2 elementos (RpPulm, CaPulm — sem Zc próprio
+ * documentado, MODEL.md 3.3), e compartimentos venosos sistêmico/pulmonar
+ * com volume estressado/não-estressado (MODEL.md 3.2–3.4).
  *
  * Topologia (conservação de volume garantida por construção — cada fluxo
  * aparece com sinais opostos em exatamente duas derivadas de estado):
  *
  *   V_pv --[Rpv]--> AE --[mitral]--> VE --[aórtica+Zc]--> V_ao --[Rp]-->
  *   V_sv --[Rv]--> AD --[tricúspide]--> VD --[pulmonar]--> V_pa --[RpPulm]--> V_pv
+ *
+ * Referencial de pressão (MODEL.md 4.4): câmaras e vasculatura pulmonar são
+ * estruturas intratorácicas — a pressão que a relação TVE/Windkessel produz
+ * é "transmural" (referenciada ao espaço intratorácico via pericárdio); a
+ * pressão "medida" (o que um cateter zerado à atmosfera mostraria) soma
+ * `Pth`. O compartimento arterial/venoso sistêmicos (`V_ao`, `V_sv`) são
+ * tratados como extratorácicos (simplificação — a maior parte de cada leito
+ * está fora do tórax) e por isso não recebem `Pth`. Isso significa que só
+ * os dois fluxos que cruzam a fronteira torácica — retorno venoso
+ * (`V_sv` → AD) e ejeção aórtica (VE → `V_ao`) — precisam somar `Pth` no
+ * lado intratorácico para ficar na mesma referência do lado extratorácico;
+ * os demais fluxos (mitral, tricúspide, pulmonar, `qPulmPeripheral`,
+ * `qPulmVenous`, `qSystemic`) conectam dois pontos do mesmo referencial e
+ * `Pth` cancela identicamente na diferença de pressão.
  */
 
 import {
@@ -18,6 +33,12 @@ import {
   chamberPressure,
   type ActivationParams,
 } from "./chambers.ts";
+import {
+  intrathoracicPressure,
+  pericardialPressure,
+  solveSeptalShift,
+  type SeptalChamberParams,
+} from "./interdependence.ts";
 import type { SimParams } from "./params.ts";
 import {
   IDX_V_AD,
@@ -30,7 +51,7 @@ import {
   IDX_V_VE,
   type StateVector,
 } from "./state.ts";
-import type { mL_per_s, mmHg, s } from "./units.ts";
+import type { mL, mL_per_s, mmHg, s } from "./units.ts";
 import { valveFlow } from "./valves.ts";
 
 export function activationParamsFrom(p: SimParams): ActivationParams {
@@ -50,6 +71,28 @@ export function activationParamsAtrialFrom(p: SimParams): ActivationParams {
 /** Reexportado para quem só precisa de e(t) (ex.: UI mostrando a fase do ciclo). */
 export { activation };
 
+function veSeptalParams(p: SimParams): SeptalChamberParams {
+  return {
+    ees: p.Ees_VE,
+    v0: p.V0_VE,
+    espvrAlpha: p.espvrNonlinearAlpha,
+    p0: p.P0_VE,
+    lambda: p.lambda_VE,
+    v0d: p.V0d_VE,
+  };
+}
+function vdSeptalParams(p: SimParams): SeptalChamberParams {
+  return {
+    ees: p.Ees_VD,
+    v0: p.V0_VD,
+    espvrAlpha: p.espvrNonlinearAlpha,
+    p0: p.P0_VD,
+    lambda: p.lambda_VD,
+    v0d: p.V0d_VD,
+  };
+}
+
+/** Pressão do VE sem interdependência septal nem pericárdio (uso: ESPVR/EDPVR "puras" para desenho do loop). */
 export function pVentricle(v: number, t: s, p: SimParams): mmHg {
   return chamberPressure(
     v,
@@ -64,6 +107,7 @@ export function pVentricle(v: number, t: s, p: SimParams): mmHg {
   );
 }
 
+/** Pressão do VD sem interdependência septal nem pericárdio (uso: ESPVR/EDPVR "puras" para desenho do loop). */
 export function pRightVentricle(v: number, t: s, p: SimParams): mmHg {
   return chamberPressure(
     v,
@@ -129,10 +173,22 @@ export function pPulmonaryVenous(vPv: number, p: SimParams): mmHg {
 
 export interface InstantaneousQuantities {
   t: s;
+  /** Deslocamento de volume septal (mL), MODEL.md 4.2 — positivo = abaulado em direção ao VD. */
+  vSpt: mL;
+  /** Pressão pericárdica (mmHg), somada às 4 câmaras — MODEL.md 4.3. */
+  pPericardial: mmHg;
+  /** Pressão intratorácica no instante `t` — MODEL.md 4.4. */
+  pth: mmHg;
+  /** Pressões transmurais (o que o solver usa internamente, o que define a curva P-V "verdadeira" da câmara). */
   pVe: mmHg;
   pVd: mmHg;
   pAe: mmHg;
   pAd: mmHg;
+  /** Pressões medidas (transmural + Pth para as 4 câmaras — o que um cateter zerado à atmosfera leria). */
+  pVeMeasured: mmHg;
+  pVdMeasured: mmHg;
+  pAeMeasured: mmHg;
+  pAdMeasured: mmHg;
   pAo: mmHg;
   pSv: mmHg;
   pPa: mmHg;
@@ -153,40 +209,85 @@ export function instantaneousQuantities(
   t: s,
   p: SimParams,
 ): InstantaneousQuantities {
-  const pVe = pVentricle(state[IDX_V_VE], t, p);
-  const pVd = pRightVentricle(state[IDX_V_VD], t, p);
-  const pAe = pLeftAtrium(state[IDX_V_AE], t, p);
-  const pAd = pRightAtrium(state[IDX_V_AD], t, p);
+  const vVe = state[IDX_V_VE];
+  const vVd = state[IDX_V_VD];
+  const vAe = state[IDX_V_AE];
+  const vAd = state[IDX_V_AD];
+
+  // Interdependência ventricular (MODEL.md 4.2): resolve o deslocamento
+  // septal por balanço de pressão, depois usa os volumes efetivos
+  // ajustados para as pressões "puras" (pré-pericárdio) do VE/VD.
+  const actVe = activationParamsFrom(p);
+  const actVd = activationParamsFrom(p);
+  const vSpt = solveSeptalShift(
+    vVe, vVd, t, actVe, veSeptalParams(p), actVd, vdSeptalParams(p), p.Ees_spt,
+  );
+  const pVePure = pVentricle(vVe - vSpt, t, p);
+  const pVdPure = pRightVentricle(vVd + vSpt, t, p);
+  const pAePure = pLeftAtrium(vAe, t, p);
+  const pAdPure = pRightAtrium(vAd, t, p);
+
+  // Pericárdio (MODEL.md 4.3): soma-se igualmente às 4 câmaras — o volume
+  // cardíaco total usa os volumes reais (não ajustados pelo septo, que só
+  // redistribui pressão entre VE/VD, não muda volume de sangue nenhum).
+  const vTotalCardiac = vVe + vVd + vAe + vAd;
+  const pPericardial = pericardialPressure(vTotalCardiac, p);
+
+  const pVe = pVePure + pPericardial;
+  const pVd = pVdPure + pPericardial;
+  const pAe = pAePure + pPericardial;
+  const pAd = pAdPure + pPericardial;
+
+  // Pressão intratorácica (MODEL.md 4.4): soma-se para obter a pressão
+  // "medida" das 4 câmaras (estruturas intratorácicas); o compartimento
+  // arterial/venoso sistêmicos ficam de fora (extratorácicos, ver nota no
+  // topo do arquivo).
+  const pth = intrathoracicPressure(t, p);
+  const pVeMeasured = pVe + pth;
+  const pVdMeasured = pVd + pth;
+  const pAeMeasured = pAe + pth;
+  const pAdMeasured = pAd + pth;
+
   const pAo = pArterial(state[IDX_V_AO], p);
   const pSv = pSystemicVenous(state[IDX_V_SV], p);
   const pPa = pPulmonaryArterial(state[IDX_V_PA], p);
   const pPv = pPulmonaryVenous(state[IDX_V_PV], p);
 
+  // Fluxos inteiramente intratorácicos: os dois lados estão no mesmo
+  // referencial (transmural), Pth cancela — usa as pressões transmurais
+  // diretamente (pVe/pVd/pAe/pAd, não as versões "medidas").
   const qMitral = valveFlow(pAe, pVe, p.mitralRForward, p.mitralRRegurg);
+  const qTricuspid = valveFlow(pAd, pVd, p.tricuspidRForward, p.tricuspidRRegurg);
+  const qPulmonic = valveFlow(pVd, pPa, p.pulmonicRForward, p.pulmonicRRegurg);
+  const qPulmPeripheral = (pPa - pPv) / p.RpPulm;
+  const qPulmVenous = (pPv - pAe) / p.Rpv;
+
+  // Fluxos que cruzam a fronteira torácica: o lado intratorácico usa a
+  // pressão "medida" (+Pth) para ficar na mesma referência atmosférica do
+  // lado extratorácico (Ao, Sv) — é assim que ↑Pth reduz o retorno venoso
+  // e a ejeção efetiva mesmo com o solver integrando em termos transmurais.
   const qAo = valveFlow(
-    pVe,
+    pVeMeasured,
     pAo,
     p.aorticRForward + p.Zc,
     p.aorticRRegurg + p.Zc,
   );
   const qSystemic = (pAo - pSv) / p.Rp;
-  const qVenousReturn = (pSv - pAd) / p.Rv;
-  const qTricuspid = valveFlow(pAd, pVd, p.tricuspidRForward, p.tricuspidRRegurg);
-  const qPulmonic = valveFlow(
-    pVd,
-    pPa,
-    p.pulmonicRForward,
-    p.pulmonicRRegurg,
-  );
-  const qPulmPeripheral = (pPa - pPv) / p.RpPulm;
-  const qPulmVenous = (pPv - pAe) / p.Rpv;
+  const qVenousReturn = (pSv - pAdMeasured) / p.Rv;
 
   return {
     t,
+    vSpt,
+    pPericardial,
+    pth,
     pVe,
     pVd,
     pAe,
     pAd,
+    pVeMeasured,
+    pVdMeasured,
+    pAeMeasured,
+    pAdMeasured,
     pAo,
     pSv,
     pPa,

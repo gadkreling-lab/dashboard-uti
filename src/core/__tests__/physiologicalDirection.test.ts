@@ -89,7 +89,7 @@ describe("bolus de volume (pré-carga, Frank-Starling)", () => {
     const gainStiff = svGainAfterBolus(stiffLambda);
 
     expect(gainStiff).toBeLessThan(gainNormal);
-  });
+  }, 20000);
 });
 
 describe("↑FC isolado (cronotropismo)", () => {

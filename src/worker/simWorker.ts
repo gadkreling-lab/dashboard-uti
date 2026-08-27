@@ -107,6 +107,9 @@ function recordSample(): void {
     q.pPa,
     q.pSv,
     q.pPv,
+    q.pVeMeasured,
+    q.pAd,
+    q.pAdMeasured,
   );
 }
 
@@ -139,6 +142,10 @@ function flush(): void {
     m?.pamP ?? Number.NaN,
     m?.pvc ?? Number.NaN,
     m?.pcp ?? Number.NaN,
+    m?.edpVeTransmural ?? Number.NaN,
+    m?.edpVeMeasured ?? Number.NaN,
+    m?.raMeanTransmural ?? Number.NaN,
+    m?.raMeanMeasured ?? Number.NaN,
   ];
   for (let i = 0; i < METRICS_COUNT; i++) {
     view[HEADER_SIZE + i] = metricsValues[i];

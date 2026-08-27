@@ -4,6 +4,8 @@
  * usuário relacionar o loop desenhado a números, atualizado no ritmo
  * throttled que já chega do worker (~9 Hz — seguro re-renderizar aqui).
  * Fase 2: acrescenta o lado direito (SV/EF/DC do VD, PAP, PVC, PCP).
+ * Fase 3: acrescenta a separação transmural vs. medida (MODEL.md 4.4) —
+ * EDP do VE e pressão média do AD, sempre lado a lado (nunca só uma).
  */
 
 import type { ThrottledMetrics } from "./useSimWorker.ts";
@@ -39,6 +41,13 @@ export function MetricsPanel({ metrics, fps }: MetricsPanelProps) {
         <div><span className="metric-label">PAP sist/diast/média</span> {fmt(metrics?.pasP, 0)}/{fmt(metrics?.padP, 0)}/{fmt(metrics?.pamP, 0)} mmHg</div>
         <div><span className="metric-label">PVC</span> {fmt(metrics?.pvc, 1)} mmHg</div>
         <div><span className="metric-label">PCP (proxy)</span> {fmt(metrics?.pcp, 1)} mmHg</div>
+      </div>
+      <h3>Transmural vs. medida (Pth/pericárdio)</h3>
+      <div className="metrics-grid">
+        <div><span className="metric-label">EDP VE transmural</span> {fmt(metrics?.edpVeTransmural, 1)} mmHg</div>
+        <div><span className="metric-label">EDP VE medida</span> {fmt(metrics?.edpVeMeasured, 1)} mmHg</div>
+        <div><span className="metric-label">P. AD transmural</span> {fmt(metrics?.raMeanTransmural, 1)} mmHg</div>
+        <div><span className="metric-label">P. AD medida</span> {fmt(metrics?.raMeanMeasured, 1)} mmHg</div>
       </div>
       <div className="perf-counters">
         <span>{fps} fps</span>

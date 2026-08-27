@@ -452,6 +452,127 @@ export const pulmonicRRegurg: ParamSpec<mmHg_s_per_mL> = spec(
 );
 
 // ---------------------------------------------------------------------------
+// Interdependência ventricular, pericárdio, pressão intratorácica
+// (MODEL.md Seções 4.2–4.4, Fase 3).
+// ---------------------------------------------------------------------------
+
+/**
+ * Rigidez da "mola" septal (decisão D7 — mola linear, não TVE septal
+ * completa; ver interdependence.ts). Nota de calibração: valores baixos
+ * (testados até ~5) deixam o septo "mole" demais — ele absorve boa parte
+ * do gradiente de pressão VE-VD *normal* de cada batimento (não só
+ * sobrecargas anormais), produzindo deslocamentos septais de dezenas de
+ * mL e quebrando o regime calibrado da Fase 2 (instabilidade numérica
+ * abaixo de ~Ees_spt=10). `Ees_spt=80` foi escolhido por manter
+ * PAS/PAD/DC/EF e SV_VE≈SV_VD dentro de ~1% dos valores calibrados da
+ * Fase 2 (interdependência quase inerte no regime normal — MODEL.md 4.2
+ * descreve o mecanismo como relevante para desvios *agudos* de carga, não
+ * para a assimetria normal VE/VD de cada batimento) enquanto ainda produz
+ * deslocamento septal visível sob sobrecarga de volume do VD.
+ */
+export const Ees_spt: ParamSpec<mmHg_per_mL> = spec(
+  80,
+  10,
+  300,
+  "mmHg/mL",
+  "MODEL.md 4.2 — calibrado empiricamente na Fase 3 (ver nota acima) para produzir interdependência qualitativamente visível sem desestabilizar o regime calibrado da Fase 2",
+);
+
+/**
+ * Nota de calibração — `P0p`/`λp` (Fase 3): a combinação documentada em
+ * MODEL.md 7.3 (`P0p=0,2`, `λp=0,02`, na mesma ordem de grandeza da EDPVR
+ * de câmara individual) desestabiliza o RK4 de passo fixo assim que o
+ * volume cardíaco total ultrapassa `V0p` por uma margem modesta — a
+ * exponencial do pericárdio soma **os 4 volumes de câmara simultaneamente**
+ * (ao contrário da EDPVR, que depende só do volume da própria câmara), o
+ * que cria um acoplamento muito mais "rígido" (Jacobiano com contribuição
+ * em todas as 4 equações de estado a partir do mesmo termo) do que
+ * qualquer EDPVR isolada. Investigado isolando cada mecanismo novo da Fase
+ * 3 (interdependência septal, pericárdio, suavização de válvula) — só o
+ * pericárdio, isolado, já reproduz a instabilidade; aumentar `Ees_spt`
+ * (deixando o septo quase rígido) não resolve. `λp` foi recalibrado para
+ * `200` (10× mais suave) para manter a derivada da exponencial dentro do
+ * regime que o RK4 consegue integrar de forma estável — ver também a
+ * suavização introduzida em `valves.ts` (o gradiente atrioventricular
+ * fica perto de zero sob restrição pericárdica, expondo o "canto" do
+ * modelo de válvula diodo que já era uma fragilidade conhecida, ver
+ * `LIMITATIONS.md`). Consequência aceita: o sinal fisiológico do
+ * pericárdio fica mais gradual (menos "explosivo") do que uma calibração
+ * ingênua daria — ainda assim produz a assinatura qualitativa esperada
+ * (queda de SV + convergência das 4 pressões diastólicas, ver
+ * `closedLoopFase3.test.ts`).
+ */
+export const P0p: ParamSpec<mmHg> = spec(
+  0.2,
+  0.05,
+  1.0,
+  "mmHg",
+  "MODEL.md 7.3 — fator de escala da pressão pericárdica exponencial",
+);
+export const lambdaP: ParamSpec<per_mL> = spec(
+  200,
+  100,
+  400,
+  "1/mL",
+  "MODEL.md 7.3 documenta 0,02 (mesma ordem da EDPVR de câmara), mas isso desestabiliza o RK4 de passo fixo (ver nota de calibração acima) — recalibrado para 200 na Fase 3",
+);
+/** Volume cardíaco total (4 câmaras) acima do qual o pericárdio começa a restringir de forma perceptível. */
+export const V0p: ParamSpec<mL> = spec(
+  450,
+  200,
+  700,
+  "mL",
+  "Calibrado empiricamente na Fase 3 para que o pericárdio seja quase inativo no regime normal da Fase 2 e engaje visivelmente com sobrecarga de volume/efusão — ordem de grandeza consistente com Spotnitz & Kaiser via Glantz & Parmley 1978 (contribuição pericárdica ~metade da rigidez diastólica aparente total)",
+);
+/**
+ * Volume de fluido no saco pericárdico (slider de tamponamento) — não é
+ * sangue circulante, só comprime o coração. Faixa reduzida para 0–500 mL
+ * (em vez de um teto maior): acima disso o RK4 diverge mesmo com `λp`
+ * recalibrado (ver nota de calibração de `P0p`/`λp` acima) — 500 mL já é
+ * um derrame pericárdico volumoso o bastante para demonstrar tamponamento
+ * qualitativamente.
+ */
+export const pericardialEffusionMl: ParamSpec<mL> = spec(
+  0,
+  0,
+  500,
+  "mL",
+  "MODEL.md 4.3 — 0 = sem efusão; valores altos simulam tamponamento pericárdico (faixa seguro até 500 mL, ver nota de calibração acima)",
+);
+
+export type PthMode = "spontaneous" | "peep";
+export const pthModeDefault: PthMode = "spontaneous";
+
+export const pthBaseline: ParamSpec<mmHg> = spec(
+  0,
+  -10,
+  5,
+  "mmHg",
+  "MODEL.md 7.3 — 0 = referência atmosférica basal antes da oscilação respiratória",
+);
+export const pthAmplitude: ParamSpec<mmHg> = spec(
+  0,
+  0,
+  15,
+  "mmHg",
+  "Amplitude da oscilação de Pth na ventilação espontânea — 0 = inerte por default (preserva o regime basal calibrado nas Fases 1/2, MODEL.md 7.3 'Pth basal=0'); ordem de grandeza clássica de swing pleural inspiratório ao ligar (~3-6 mmHg)",
+);
+export const respRate: ParamSpec<number> = spec(
+  14,
+  6,
+  40,
+  "resp/min",
+  "Frequência respiratória — padrão clínico de repouso",
+);
+export const peepLevel: ParamSpec<mmHg> = spec(
+  0,
+  0,
+  30,
+  "mmHg",
+  "MODEL.md 7.3 — degrau positivo constante ('retangular simplificada', suficiente para o teste de validação: ↑Pth → ↓SV com pressões medidas de enchimento ↑ e transmurais ↓)",
+);
+
+// ---------------------------------------------------------------------------
 // Integração numérica (MODEL.md Seção 5)
 // ---------------------------------------------------------------------------
 
@@ -536,6 +657,16 @@ export function defaultParams() {
     tricuspidRRegurg: tricuspidRRegurg.default,
     pulmonicRForward: pulmonicRForward.default,
     pulmonicRRegurg: pulmonicRRegurg.default,
+    Ees_spt: Ees_spt.default,
+    P0p: P0p.default,
+    lambdaP: lambdaP.default,
+    V0p: V0p.default,
+    pericardialEffusionMl: pericardialEffusionMl.default,
+    pthMode: pthModeDefault,
+    pthBaseline: pthBaseline.default,
+    pthAmplitude: pthAmplitude.default,
+    respRate: respRate.default,
+    peepLevel: peepLevel.default,
   };
 }
 

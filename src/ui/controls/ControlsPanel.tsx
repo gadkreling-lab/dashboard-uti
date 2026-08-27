@@ -1,20 +1,27 @@
 /**
  * Sliders da Fase 1 (ARCHITECTURE.md Seção 7): Ees_VE, EDPVR (P0_VE,
  * λ_VE), Rp, Ca, FC. Fase 2 acrescenta: contratilidade do VD, pós-carga
- * pulmonar (RpPulm), tônus venoso (venoconstrição) e atraso AV. Os demais
- * grupos de controle do prompt original (válvulas, pericárdio, ventilação
- * etc.) entram nas fases que os ativam.
+ * pulmonar (RpPulm), tônus venoso (venoconstrição) e atraso AV. Fase 3
+ * acrescenta: rigidez septal (interdependência), efusão pericárdica
+ * (tamponamento) e pressão intratorácica (ventilação espontânea/PEEP). Os
+ * demais grupos de controle do prompt original (lesões valvares) entram na
+ * Fase 4.
  */
 
 import { useState } from "react";
 import {
   avDelay,
   Ca,
+  Ees_spt,
   Ees_VD,
   Ees_VE,
   heartRate,
   lambda_VE,
   P0_VE,
+  peepLevel,
+  pericardialEffusionMl,
+  type PthMode,
+  pthModeDefault,
   Rp,
   RpPulm,
   type SimParams,
@@ -38,6 +45,10 @@ export function ControlsPanel({ onChange, onBolus }: ControlsPanelProps) {
   const [rpPulm, setRpPulm] = useState(RpPulm.default);
   const [tone, setTone] = useState(venousTone.default);
   const [avd, setAvd] = useState(avDelay.default);
+  const [eesSpt, setEesSpt] = useState(Ees_spt.default);
+  const [effusion, setEffusion] = useState(pericardialEffusionMl.default);
+  const [pthMode, setPthMode] = useState<PthMode>(pthModeDefault);
+  const [peep, setPeep] = useState(peepLevel.default);
 
   return (
     <section className="panel controls-panel">
@@ -192,6 +203,66 @@ export function ControlsPanel({ onChange, onBolus }: ControlsPanelProps) {
             onChange({ avDelay: v });
           }}
         />
+      </fieldset>
+
+      <fieldset>
+        <legend>Interdependência ventricular / pericárdio</legend>
+        <Slider
+          label="Rigidez septal (Ees_spt)"
+          value={eesSpt}
+          min={Ees_spt.min}
+          max={Ees_spt.max}
+          step={5}
+          unit={Ees_spt.unit}
+          onChange={(v) => {
+            setEesSpt(v);
+            onChange({ Ees_spt: v });
+          }}
+        />
+        <Slider
+          label="Efusão pericárdica (tamponamento)"
+          value={effusion}
+          min={pericardialEffusionMl.min}
+          max={pericardialEffusionMl.max}
+          step={10}
+          unit={pericardialEffusionMl.unit}
+          onChange={(v) => {
+            setEffusion(v);
+            onChange({ pericardialEffusionMl: v });
+          }}
+        />
+      </fieldset>
+
+      <fieldset>
+        <legend>Ventilação (pressão intratorácica)</legend>
+        <label className="slider-row">
+          <span className="slider-label">Modo</span>
+          <select
+            value={pthMode}
+            onChange={(e) => {
+              const v = e.target.value as PthMode;
+              setPthMode(v);
+              onChange({ pthMode: v });
+            }}
+          >
+            <option value="spontaneous">Espontânea</option>
+            <option value="peep">Mecânica com PEEP</option>
+          </select>
+        </label>
+        {pthMode === "peep" && (
+          <Slider
+            label="PEEP"
+            value={peep}
+            min={peepLevel.min}
+            max={peepLevel.max}
+            step={1}
+            unit={peepLevel.unit}
+            onChange={(v) => {
+              setPeep(v);
+              onChange({ peepLevel: v });
+            }}
+          />
+        )}
       </fieldset>
     </section>
   );

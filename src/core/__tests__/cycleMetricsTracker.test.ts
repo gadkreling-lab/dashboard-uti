@@ -16,6 +16,10 @@ import { IDX_V_VD, IDX_V_VE } from "../state.ts";
 import { steadyBeatMetrics } from "./testHelpers.ts";
 
 describe("CycleMetricsTracker", () => {
+  // Timeout maior que o default (5s): a Fase 3 resolve um sistema não-linear
+  // por Newton-Raphson a cada estágio do RK4 (src/core/interdependence.ts),
+  // ~2x mais lento por passo que a Fase 2 (ver performance.test.ts para o
+  // número real de µs/passo — não é um loop preso).
   it("converge para as mesmas métricas de regime estável que computeBeatMetrics", () => {
     const params = defaultParams();
     const sim = createSimulation(params);
@@ -41,6 +45,9 @@ describe("CycleMetricsTracker", () => {
         q.pPa,
         q.pSv,
         q.pPv,
+        q.pVeMeasured,
+        q.pAd,
+        q.pAdMeasured,
       );
     }
 
@@ -52,5 +59,5 @@ describe("CycleMetricsTracker", () => {
     expect(rel(tracker.last!.ef, offline.ef)).toBeLessThan(0.02);
     expect(rel(tracker.last!.pas, offline.pas)).toBeLessThan(0.02);
     expect(rel(tracker.last!.pad, offline.pad)).toBeLessThan(0.02);
-  });
+  }, 20000);
 });

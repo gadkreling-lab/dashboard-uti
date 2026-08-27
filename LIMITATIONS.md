@@ -9,23 +9,8 @@ original deste arquivo.
 > **Disclaimer.** Ferramenta educacional. Não validada para decisão clínica
 > em pacientes individuais.
 
-## Escopo ainda não implementado (fases futuras, não são "erros" da Fase 1/2)
+## Escopo ainda não implementado (fases futuras, não são "erros" da Fase 1/2/3)
 
-- **Interdependência ventricular (septo de 3 paredes) e pericárdio** —
-  Fase 3. Isso importa mais do que pode parecer: a literatura primária lida
-  para este projeto (Glantz & Parmley 1978; Pak et al. 1996 — ver
-  `MODEL.md` Seções 4.2/4.3) mostra que a interação ventricular mediada
-  pelo septo, amplificada pela restrição pericárdica, é o **mecanismo
-  dominante** para deslocamentos agudos e reversíveis da curva diastólica —
-  mais importante que geometria, elasticidade muscular, relaxamento
-  incompleto ou engurgitamento coronariano. **Até a Fase 3, o simulador não
-  reproduz esses deslocamentos agudos** em resposta a mudanças isoladas de
-  carga do VD (ex.: bolus de fluido alterando a interação V-V, PEEP alto,
-  tamponamento, embolia pulmonar aguda) — a curva diastólica do VE isolado
-  é, por construção, sempre igual à EDPVR paramétrica, nunca deslocada por
-  efeitos de interação.
-- **Pressão intratorácica / ventilação mecânica, separação
-  transmural-medida** — Fase 3.
 - **Lesões valvares (estenose, insuficiência), inertância aórtica (`L`)** —
   Fase 4 (estrutura do diodo-resistor já suporta `R_regurg` finito e
   `R_forward` alto; a UI e os presets que os exercitam ainda não existem).
@@ -50,6 +35,20 @@ original deste arquivo.
   para um residual, sem pico sincronizado) para além de simplesmente zerar
   o `avDelay`; essa alternativa não foi implementada — fica para quando o
   simulador tratar arritmias explicitamente.
+- **Segunda visualização do loop P-V com a pressão *medida* sobreposta à
+  transmural (Fase 3).** O loop desenhado usa a pressão transmural das
+  câmaras (que já inclui septo+pericárdio) mas não soma `Pth` — a
+  comparação transmural/medida existe apenas como números no painel de
+  métricas (`edpVeTransmural`/`edpVeMeasured`/`raMeanTransmural`/
+  `raMeanMeasured`), não como uma segunda curva sobreposta no gráfico.
+- **TVE septal completa em vez da mola linear (`Ees_spt` constante).**
+  Decisão D7 (`MODEL.md` 4.2/8) — trade-off explícito: a mola linear não
+  diferencia interação sistólica de diastólica, o que uma elastância septal
+  variável no tempo (mais fiel aos modelos Beyar/Santamore originais)
+  capturaria melhor. Não implementado porque o deslocamento diastólico
+  agudo que a Fase 3 precisa reproduzir (Glantz & Parmley 1978) já emerge
+  da mola linear — fica como refinamento futuro se a validação qualitativa
+  não for suficiente.
 
 ## Simplificações deliberadas do formalismo (relevantes em qualquer fase)
 
@@ -125,6 +124,44 @@ em série protegendo-a de `R_forward→0` extremo. Não coberto ainda por um
 teste dedicado análogo a `instability.test.ts` (que hoje só exercita
 mitral/aórtica); mesma ressalva de "não ocorre dentro da faixa documentada
 dos sliders" se aplica.
+
+**Fase 3 — pericárdio + tônus venoso/PEEP altos, investigado e mitigado
+(mas não eliminado):** durante a implementação da interdependência
+ventricular, o RK4 de passo fixo divergia (volume negativo astronômico,
+até `~1e28` mL) sob combinações de `venousTone` alto (≥0,6) com o
+pericárdio ativo, e também sob PEEP aplicado a partir de um estado
+recém-criado. Investigação (documentada em detalhe em `MODEL.md` 4.2–4.4,
+decisões D7/D8):
+- Um bug real foi encontrado e corrigido no *fallback* de bisseção do
+  solver septal (guarda de sinal invertida para uma função estritamente
+  decrescente) — mas isso **não** era a causa principal da instabilidade.
+- A causa raiz é estrutural: a exponencial do pericárdio soma os 4 volumes
+  de câmara simultaneamente (diferente de qualquer EDPVR isolada, que só
+  depende do volume da própria câmara), criando um acoplamento
+  qualitativamente mais "rígido" para o RK4 explícito. Confirmado isolando
+  cada mecanismo novo da Fase 3 — só o pericárdio, isolado (com o septo
+  quase rígido), já reproduz a instabilidade.
+- Um efeito colateral relacionado: sob restrição pericárdica os gradientes
+  atrioventriculares ficam comprimidos perto de zero, expondo o "canto" do
+  modelo de válvula diodo (mesma família de fragilidade documentada acima
+  para mitral/pulmonar) — daí a suavização de condutância introduzida em
+  `valves.ts` (blend sigmoide em ±0,1 mmHg em torno de `ΔP=0`).
+- Mitigação aplicada: `λp` recalibrado 10× mais suave (200, não 0,02),
+  `pericardialEffusionMl` com faixa reduzida para 0–500 mL, e a suavização
+  de válvula acima. Isso resolveu a instabilidade para o **espaço de
+  parâmetros coberto pela suíte de testes** (venousTone até 1,0 sem
+  efusão; efusão até 300 mL sem tônus alto; PEEP até 10 mmHg a partir de um
+  estado assentado).
+- **Continua fragilizado (não resolvido, apenas fora da faixa exercitada
+  pelos testes/sliders):** PEEP=15 mmHg mesmo a partir de um estado
+  assentado; efusão pericárdica acima de ~500–550 mL; a combinação
+  simultânea de `venousTone≈1,0` **e** efusão grande. `peepLevel` e
+  `pericardialEffusionMl` têm faixas de slider reduzidas especificamente
+  para manter o usuário dentro da região verificada estável, mas a fronteira
+  exata não foi mapeada exaustivamente — um recalibração futura mais fina
+  (possivelmente com passo de integração adaptativo perto de restrição
+  pericárdica alta, em vez de só reduzir `λp` globalmente) fica como
+  trabalho futuro caso essa faixa precise ser ampliada.
 
 ## Fora de escopo em qualquer fase deste projeto (limitações estruturais do formalismo de parâmetros concentrados)
 
