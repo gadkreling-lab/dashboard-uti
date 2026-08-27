@@ -28,7 +28,12 @@ mesmo implementando só um subconjunto) e o escopo concreto da Fase 1.
     metrics.ts                # SV, EF, DC, dP/dt, τ, PVA, MVO2, Ea, Ea/Ees...
     integrator.ts             # RK4 passo fixo + detecção de instabilidade
     state.ts                  # tipo do vetor de estado + montagem/decomposição
-    presets.ts                # presets clínicos como deltas de params (Fase 4)
+    presets.ts                # presets clínicos como deltas de params (Fase 4) —
+                                # inclui diurético/diálise (BH negativo), emenda
+                                # aprovada após a Fase 1, ver MODEL.md
+    devices.ts                 # suporte circulatório mecânico: BIA, Impella, ECMO VA
+                                # como fonte/dreno de fluxo com curva P-Q própria
+                                # (Fase 6 — confirmada, não mais opcional, ver MODEL.md)
     __tests__/                # Vitest: testes de validação fisiológica (Seção 7 do MODEL.md)
   /worker
     simWorker.ts               # laço de simulação: recebe params via postMessage,

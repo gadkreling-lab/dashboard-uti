@@ -1,14 +1,34 @@
 # MODEL.md — Fisiologia e equações do simulador de loops P-V
 
-Status: **Fase 0 (pré-código)**. Este documento especifica o modelo matemático completo
-(incluindo partes que só serão *implementadas* nas Fases 2–4), os parâmetros com seus
-valores default/faixas/fontes, e as decisões de modelagem onde havia mais de uma opção
-defensável na literatura. Nenhuma linha de código de simulação foi escrita ainda — este
-documento é o que será convertido em `core/*.ts` a partir da Fase 1.
+Status: **Fase 1 concluída** (VE isolado + Windkessel de 3 elementos + loop PV
+renderizado — ver `src/core`, `src/worker`, `src/render`, `src/ui`, e o resumo de
+entrega no histórico do projeto). Este documento especifica o modelo matemático
+completo (incluindo partes que só serão *implementadas* nas Fases 2 em diante), os
+parâmetros com seus valores default/faixas/fontes, e as decisões de modelagem onde
+havia mais de uma opção defensável na literatura.
 
 > **Disclaimer.** Ferramenta educacional. Os valores abaixo são pontos de partida
 > plausíveis extraídos/derivados da literatura fisiológica geral; não são
 > específicos de paciente e não devem orientar decisão clínica.
+
+## Emendas ao escopo original (aprovadas após a Fase 1)
+
+O `PROMPT.md` original (colado pelo usuário, mantido como está — não editado) lista os
+presets e fases de entrega. Duas mudanças de escopo foram aprovadas depois da Fase 1,
+e valem como emenda a esse texto, não como reinterpretação dele:
+
+1. **Novo preset — diurético/diálise (balanço hídrico negativo).** O `PROMPT.md`
+   Seção 6 lista presets de fluido só na direção positiva (bolus). Balanço hídrico
+   negativo (diurético, ultrafiltração em diálise) entra como preset irmão na Fase 4,
+   ao lado de bolus/noradrenalina/dobutamina — mecanicamente é a mesma operação de
+   `injectVolume` já implementada na Fase 1, só com `volumeMl` negativo (remove
+   volume do compartimento venoso/estressado em vez de adicionar). Não exige
+   arquitetura nova, só o preset e o controle de UI correspondentes na Fase 4.
+2. **Fase 6 deixa de ser opcional.** Suporte circulatório mecânico (balão
+   intra-aórtico, Impella, ECMO VA — cada dispositivo como fonte/dreno de fluxo com
+   curva P-Q própria, `PROMPT.md` Seção 8) passa a ser escopo confirmado do projeto,
+   não um "se sobrar tempo". Não muda nada da arquitetura agora — só formaliza a
+   intenção para quando chegarmos lá.
 
 ---
 
