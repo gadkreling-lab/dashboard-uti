@@ -103,8 +103,10 @@ aqui:
   medido (cães de ~20 kg), porque o volume tele-sistólico humano é proporcionalmente
   maior. Ees canino controle nesse estudo: `3,86 ± 0,55 mmHg/mL` (chegando a
   `5,18–5,95 mmHg/mL` com inotrópicos); a escala apontada pelo próprio Sagawa
-  posiciona o `Ees` humano basal em torno de **~1,3–2,0 mmHg/mL**, o que **confirma
-  diretamente o nosso default de `Ees_VE = 2,0 mmHg/mL`** (Seção 7.1) em vez de ser
+  posiciona o `Ees` humano basal em torno de **~1,3–2,0 mmHg/mL**, faixa que **confirma
+  diretamente a ordem de grandeza do nosso default `Ees_VE = 2,4 mmHg/mL`** (Seção 7.1
+  — o valor exato foi ajustado um pouco acima desse centro na calibração empírica da
+  Fase 1, ainda dentro de 1 DP do dado humano direto de Pak et al. 1996) em vez de ser
   apenas uma estimativa indireta de revisões clínicas. `V_d` canino nesses estudos:
   5–8 mL (num coração ~4x menor que o humano) — consistente com o nosso default
   `V0_VE = 10 mL`, na mesma ordem de grandeza depois de escalar por tamanho.
@@ -679,9 +681,10 @@ envelhecimento vascular) e para a tabela de parâmetros:
   de grandeza dos nossos defaults de Windkessel, Seção 7.1): jovens normotensos —
   RVS ≈ 1228 dyn·s·cm⁻⁵ (≈0,92 mmHg·s/mL), `Ca ≈ 1,65±0,64 mL/mmHg`; idosos
   hipertensos — RVS ≈ 2097 dyn·s·cm⁻⁵ (≈1,57 mmHg·s/mL), `Ca ≈ 1,0±0,22 mL/mmHg`.
-  **Nosso default `Rp = 1,0 mmHg·s/mL`, `Ca = 1,2 mL/mmHg` (Seção 7.1) cai quase
+  **Nosso default `Rp = 0,95 mmHg·s/mL`, `Ca = 1,2 mL/mmHg` (Seção 7.1) cai quase
   exatamente entre esses dois grupos humanos reais** — outra confirmação direta de
-  que os defaults "normais" estão bem calibrados, sem precisar de ajuste.
+  que os defaults "normais" estão bem calibrados (o ajuste fino de 1,0→0,95 na
+  calibração empírica da Fase 1 manteve essa posição intermediária).
 - Estimativa prática de `Pes` a partir de pressão arterial de rotina (útil como
   utilitário de apresentação, não input do solver):
   `Pes ≈ (2·PAS + PAD)/3` (nota: é o inverso do peso usual de PAM,
@@ -1006,28 +1009,33 @@ não ter que revalidar fontes depois).
 
 | Parâmetro | Símbolo | Default | Faixa | Unidade | Fonte |
 |---|---|---|---|---|---|
-| Elastância sistólica máxima | Ees_VE | 2,0 | 0,3–5,0 | mmHg/mL | Confirmado por dado humano direto de cateterismo: normal 2,2±1,4 mmHg/mL; DCM/IC-FE-reduzida 0,7±0,5; HCM/LVH-HTN 5,1–5,6 — Pak, Maughan, Baughman, Kass. Circulation. 1996;94:52-60 |
+| Elastância sistólica máxima | Ees_VE | 2,4 | 0,3–5,0 | mmHg/mL | Dentro de 1 DP do dado humano direto de cateterismo (normal 2,2±1,4 mmHg/mL — Pak, Maughan, Baughman, Kass. Circulation. 1996;94:52-60); valor exato ajustado durante a implementação da Fase 1 (`code/src/core/params.ts`) para que o regime estável caia nas faixas normais de PAS/PAD/DC/EF em conjunto com os demais defaults — ver nota de calibração ao final desta seção |
 | Intercepto de volume ESPVR | V0_VE | 10 | −20–40 | mL | Convenção usada em modelos de câmara TVE (Burkhoff-style); tipicamente pequeno e positivo |
 | Escala EDPVR | P0_VE | 0,12 | 0,03–0,6 | mmHg | Ajustado para que EDP fique ~8–12 mmHg em EDV ~120 mL no caso normal — ver nota de calibração abaixo |
 | Rigidez EDPVR | λ_VE | 0,024 | 0,010–0,060 | 1/mL | Calibrado entre o normal humano medido (`λ≈0,010`) e ~3,4× isso em HFpEF (`λ≈0,034`) — Zile, Baicu, Gaasch. N Engl J Med. 2004;350:1953-1959, valores humanos diretos (ver Seção 1.3) |
 | Volume de referência EDPVR | V0d_VE | 5 | −10–20 | mL | Convenção de câmara descarregada |
 | τ (relaxamento isovolumétrico, Weiss) | — (derivado) | 35–59 | ms | **Métrica derivada de `e(t)`, não input direto** — 35±10 ms normal / 59±14 ms HFpEF (Zile 2004, humano); o slider "Lusitropia" da UI controla `τ2`/`m2` da double-Hill (Seção 1.4), e `τ` responde como consequência |
 | Frequência cardíaca | FC | 75 | 30–200 | bpm | Padrão clínico |
-| Constante Tsys | k | 0,17 | 0,12–0,22 | s^0.5 | Calibrado para Tsys≈0,32s em FC=75 (RR=0,8s), consistente com τ1/τ2 default da double-Hill — ver D3 |
+| Constante Tsys | k | 0,358 | 0,28–0,42 | s^0.5 | **Corrigido na implementação da Fase 1** — o valor original documentado aqui (`k=0,17`) continha um erro aritmético: `0,17·√0,8 ≈ 0,152s`, não os `Tsys≈0,32s` que o texto afirmava. `k=0,358` é o valor que de fato dá `Tsys≈0,32s` em FC=75, consistente com o tempo de ejeção do VE fisiológico normal (~280–320ms) — ver D3. Descoberto ao rodar o solver: com `k=0,17` a sístole ficava curta demais e a EF não passava de ~48% |
 | Double-Hill m1 | m1 | 1,3 | 1,0–2,0 | — | Stergiopulos et al. |
 | Double-Hill m2 | m2 | 27 | 15–40 | — | Stergiopulos et al. |
 | Zc | Zc | 0,06 | 0,02–0,15 | mmHg·s/mL | ~1/10 de Rp típico — impedância característica aórtica (Westerhof) |
 | Complacência arterial sistêmica | Ca | 1,2 | 0,5–3,0 | mL/mmHg | Confirmado entre jovens normotensos humanos (`Ca≈1,65 mL/mmHg`) e idosos hipertensos (`Ca≈1,0 mL/mmHg`) — Kelly et al. Circulation. 1992;86:513-521, dados humanos diretos (ver Seção 4.1) |
-| Resistência periférica | Rp | 1,0 | 0,4–3,0 | mmHg·s/mL | ~1333 dyn·s·cm⁻⁵ no caso normal (1,0×1333, ver D1). Confirmado entre jovens normotensos humanos (RVS≈1228 dyn·s·cm⁻⁵≈0,92 mmHg·s/mL) e idosos hipertensos (RVS≈2097 dyn·s·cm⁻⁵≈1,57 mmHg·s/mL) — Kelly et al. 1992, mesmos dados humanos diretos |
+| Resistência periférica | Rp | 0,95 | 0,4–3,0 | mmHg·s/mL | Confirmado entre jovens normotensos humanos (RVS≈1228 dyn·s·cm⁻⁵≈0,92 mmHg·s/mL) e idosos hipertensos (RVS≈2097 dyn·s·cm⁻⁵≈1,57 mmHg·s/mL) — Kelly et al. 1992, dados humanos diretos; ajuste fino de 1,0→0,95 na calibração empírica da Fase 1 |
 | Reservatório venoso simplificado (só Fase 1) | Cv_simplificado | 50 | 20–100 | mL/mmHg | Placeholder de fechamento local de circuito — substituído na Fase 2 pelo compartimento venoso completo |
 
-**Nota de calibração aberta (a resolver com testes, não por decisão de documento):** os
-defaults acima são pontos de partida; a calibração fina (rodar o modelo em steady-state
-e verificar que PAS/PAD/PAM, EDV, ESV, SV, DC caem nas faixas normais de referência —
-PAS 100–130, PAD 60–85, DC 4–7 L/min, EF 55–70%) será feita **empiricamente na Fase 1**,
-com os ajustes registrados nos testes automatizados (um teste de "steady-state normal
-dentro de faixas fisiológicas" faz parte da suíte da Fase 1), não fixados a priori
-aqui como se já estivessem validados.
+**Nota de calibração — resolvida na implementação da Fase 1 (era "aberta" na
+Fase 0):** os defaults acima (já atualizados na tabela) foram ajustados empiricamente
+rodando o solver e medindo o regime estável, não fixados a priori. Valores finais:
+`Ees_VE=2,4`, `Rp=0,95`, `k=0,358` (corrigido, ver acima), volumes iniciais do circuito
+local `V_VE=120`, `V_ao=90`, `V_ven=150` mL. Resultado no regime estável (defaults):
+PAS/PAD/PAM = 114/71/94 mmHg, EDV/ESV = 136/59 mL, SV = 76,5 mL, EF = 56%,
+DC = 5,7 L/min — todos dentro das faixas de referência (PAS 100–130, PAD 60–85,
+DC 4–7 L/min, EF 55–70%), verificado por teste automatizado
+(`src/core/__tests__/steadyStateNormal.test.ts`). A fórmula fechada de acoplamento
+V-A (Sunagawa et al. 1983, Seção 4.1) prevê o SV medido com <3,3% de erro nesses
+defaults, subindo para <10% sob afterload/contratilidade alterados — validado em
+`src/core/__tests__/analyticalValidation.test.ts`.
 
 ### 7.2 Demais câmaras e compartimentos (documentado agora, ativado na Fase 2)
 
