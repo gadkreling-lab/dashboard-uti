@@ -1,0 +1,39 @@
+/**
+ * Leitura mínima de métricas — não é o "painel de métricas completo"
+ * (esse é escopo da Fase 4, com PVA/MVO2). Útil já na Fase 1 para o
+ * usuário relacionar o loop desenhado a números, atualizado no ritmo
+ * throttled que já chega do worker (~9 Hz — seguro re-renderizar aqui).
+ */
+
+import type { ThrottledMetrics } from "./useSimWorker.ts";
+
+interface MetricsPanelProps {
+  metrics: ThrottledMetrics | null;
+  fps: number;
+}
+
+function fmt(v: number | undefined, digits = 1): string {
+  if (v === undefined || Number.isNaN(v)) return "—";
+  return v.toFixed(digits);
+}
+
+export function MetricsPanel({ metrics, fps }: MetricsPanelProps) {
+  return (
+    <section className="panel metrics-panel">
+      <h2>Métricas</h2>
+      <div className="metrics-grid">
+        <div><span className="metric-label">FC</span> {fmt(metrics?.heartRate, 0)} bpm</div>
+        <div><span className="metric-label">SV</span> {fmt(metrics?.sv)} mL</div>
+        <div><span className="metric-label">EF</span> {fmt((metrics?.ef ?? 0) * 100, 0)}%</div>
+        <div><span className="metric-label">DC</span> {fmt(metrics?.co, 2)} L/min</div>
+        <div><span className="metric-label">EDV</span> {fmt(metrics?.edv)} mL</div>
+        <div><span className="metric-label">ESV</span> {fmt(metrics?.esv)} mL</div>
+        <div><span className="metric-label">PAS/PAD/PAM</span> {fmt(metrics?.pas, 0)}/{fmt(metrics?.pad, 0)}/{fmt(metrics?.pam, 0)} mmHg</div>
+      </div>
+      <div className="perf-counters">
+        <span>{fps} fps</span>
+        <span>{fmt(metrics?.avgStepTimeUs, 2)} µs/passo do solver</span>
+      </div>
+    </section>
+  );
+}
