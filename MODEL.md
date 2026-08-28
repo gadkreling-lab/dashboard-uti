@@ -453,6 +453,12 @@ Q = min(0, ΔP) / R_regurg          (sentido retrógrado, se R_regurg finito)
 alta, não literalmente infinita, para evitar divisão por zero/instabilidade) é válvula
 competente; `R_regurg` finito simula regurgitação/insuficiência.
 
+Implementado com um piso mínimo em `R_forward`/`R_regurg` antes de inverter
+(`RESISTANCE_FLOOR_MMHG_S_PER_ML`, `valves.ts`) — inerte em toda a faixa
+documentada dos sliders (Seção 7), garante que a condutância nunca deixa
+de ser finita mesmo para `R→0` patológico. Ver decisão D11 (Seção 8) para
+o trade-off completo.
+
 ### 2.2 Inertância (via de saída aórtica)
 
 ```
@@ -1449,7 +1455,7 @@ ajuste atual, não corrigido às cegas (ver `LIMITATIONS.md`).
 
 ---
 
-## 8. Resumo das decisões de modelagem com trade-off explícito (D1–D10)
+## 8. Resumo das decisões de modelagem com trade-off explícito (D1–D11)
 
 - **D1 — fator de conversão para dyn·s·cm⁻⁵ (revisado após feedback):** minha
   correção original estava incompleta — não é "1333, não 80", são **os dois, para
@@ -1544,11 +1550,40 @@ ajuste atual, não corrigido às cegas (ver `LIMITATIONS.md`).
     PEEP=15 mmHg a partir de um estado recém-criado — ambos piores que
     qualquer coisa testada estável antes — agora são estáveis. Os 18
     presets aplicam de uma vez, sem rampa.
-  - **O que `guardFlow` não corrige (mecanismo diferente):** a válvula
-    mitral/pulmonar com `R_forward→0` extremo continua instável — ali a
+  - **O que `guardFlow` não corrigia (mecanismo diferente):** a válvula
+    mitral/pulmonar com `R_forward→0` extremo continuava instável — ali a
     condutância explode para `+∞` e produz `NaN` direto, não um fluxo
-    finito drenando um compartimento além de V=0 (ver
-    `LIMITATIONS.md`, "Fragilidade numérica conhecida").
+    finito drenando um compartimento além de V=0. Corrigido
+    separadamente — ver D11 abaixo.
+- **D11 — piso de resistência dentro de `valveFlow`, correção de causa raiz
+  para a válvula mitral/tricúspide/pulmonar sem `Zc` em série (Seção 2,
+  `valves.ts`):** a via aórtica tem `Zc` somado em série (Seção 3.3), o
+  que por construção nunca deixa a resistência efetiva cair abaixo do
+  mínimo de `Zc` — é por isso que `R_forward→0` no slider aórtico já era
+  estável (`instability.test.ts`). As vias mitral, tricúspide e pulmonar
+  não têm um elemento em série análogo (nenhum `Zc` fisiológico
+  documentado para elas), então `1/R_forward` divergia para `Infinity`
+  sem limite conforme `R→0`; no instante em que `ΔP` cruza zero — o que
+  acontece normalmente a cada ciclo, exatamente o caso que a suavização
+  sigmoide de `valves.ts` existe para tratar — `0 × Infinity` produzia
+  `NaN` direto, sem chance de o detector de instabilidade (Seção 5.3)
+  sequer ver um estado divergindo primeiro.
+  - **Diferença de `guardFlow` (D10):** `guardFlow` impede um fluxo *finito*
+    de drenar um compartimento além de V=0; aqui o problema é o cálculo do
+    próprio fluxo deixar de ser finito. Mesma filosofia (piso físico direto
+    na grandeza primitiva), mecanismo diferente e complementar.
+  - **Correção:** `RESISTANCE_FLOOR_MMHG_S_PER_ML=1e-4` aplicado a
+    `R_forward`/`R_regurg` dentro da própria `valveFlow`, antes de
+    inverter — 10× menor que o mínimo permitido pelos sliders
+    (`params.ts`, `min=0,001`), portanto **inerte para qualquer valor
+    alcançável pela UI** (confirmado por igualdade numérica em toda a
+    faixa documentada, `valves.test.ts`); só passa a agir para valores
+    patológicos inalcançáveis pela UI.
+  - **Validado:** `valves.test.ts` (a função isolada — `R=0`/`ΔP=0` deixa
+    de produzir `NaN`, inércia na faixa válida) e `instability.test.ts`
+    (mitral e pulmonar agora permanecem estáveis por 20 mil passos com
+    `R_forward→0` ou `=0`, no mesmo padrão da via aórtica). Suíte completa
+    (80 testes) sem regressão.
 
 ---
 

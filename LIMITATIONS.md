@@ -163,28 +163,37 @@ original deste arquivo.
 
 ## Fragilidade numérica conhecida
 
-O caminho da **válvula aórtica** tem `Zc` em série, que atua como um piso
-natural de resistência mesmo quando `R_forward→0` — testado explicitamente
-(`instability.test.ts`) e confirmado estável. O caminho da **válvula
-mitral** não tem elemento em série análogo: com `R_forward` extremamente
-baixo (muito abaixo da faixa documentada em `params.ts`, `min=0.001`), o
-RK4 de passo fixo diverge e a checagem de instabilidade (MODEL.md 5.3)
-detecta e reporta o problema de forma estruturada — não silenciosamente.
-Isso **não ocorre com os sliders na faixa documentada** (a UI não permite
-valores fora de `min`/`max`), mas é uma fragilidade a ter em mente ao
-calibrar presets futuros que envolvam resistência valvar muito baixa.
-**Nota (Fase 4):** `guardFlow` (ver abaixo) não corrige isso — é um
-mecanismo diferente (a condutância da válvula explode para `+∞` quando
-`R_forward→0`, produzindo `NaN` direto, não um fluxo finito drenando um
-compartimento além de V=0) — confirmado ainda reproduzível depois de
-`guardFlow` entrar em produção.
+**Corrigida na raiz.** O caminho da **válvula aórtica** tem `Zc` em série,
+que atua como um piso natural de resistência mesmo quando `R_forward→0` —
+testado explicitamente (`instability.test.ts`) e confirmado estável. As
+**válvulas mitral, tricúspide e pulmonar** não têm elemento em série
+análogo (não há `Zc` fisiológico documentado para elas — MODEL.md 3.3/
+7.3): com `R_forward` extremamente baixo (muito abaixo da faixa
+documentada em `params.ts`, `min=0.001`), a condutância (`1/R_forward`)
+divergia para `Infinity`, e no instante em que `ΔP` cruza zero — o que
+acontece normalmente a cada ciclo, exatamente o caso que a suavização
+sigmoide de `valves.ts` existe para tratar — `0 × Infinity` produzia `NaN`
+direto, sem chance de o detector de instabilidade (MODEL.md 5.3) sequer
+ver um estado divergindo primeiro.
 
-**Fase 2:** o Windkessel pulmonar de 2 elementos (`MODEL.md` 3.3) não tem
-`Zc` — logo a **válvula pulmonar**, como a mitral, também não tem elemento
-em série protegendo-a de `R_forward→0` extremo. Não coberto ainda por um
-teste dedicado análogo a `instability.test.ts` (que hoje só exercita
-mitral/aórtica); mesma ressalva de "não ocorre dentro da faixa documentada
-dos sliders" se aplica.
+Isso **não ocorria com os sliders na faixa documentada** (a UI nunca
+permite valores fora de `min`/`max`), só era alcançável programaticamente
+(testes, futuros presets extremos). Ainda assim, corrigido na raiz na
+mesma sessão da Fase 6: `valveFlow` (`valves.ts`) agora aplica um piso
+mínimo (`RESISTANCE_FLOOR_MMHG_S_PER_ML=1e-4`, 10× abaixo do `min=0.001`
+dos sliders — inerte para qualquer valor alcançável pela UI) em
+`R_forward`/`R_regurg` antes de inverter, garantindo que a condutância
+nunca deixa de ser um número finito, para qualquer entrada (incluindo
+`R=0` exato ou negativo). Diferente de `guardFlow` (que impede um fluxo
+*finito* de drenar um compartimento além de V=0): aqui o piso protege o
+próprio *cálculo* do fluxo, na função primitiva que o produz, não em quem
+a chama — por isso protege as 3 vias sem `Zc` (mitral, tricúspide,
+pulmonar) igualmente, sem precisar de um elemento em série por via. Testado
+diretamente em `valves.test.ts` (a função isolada, incluindo o caso
+`R=0`/`ΔP=0` que antes produzia `NaN`, e inércia comprovada em toda a
+faixa documentada dos sliders) e em malha fechada em `instability.test.ts`
+(mitral e pulmonar agora permanecem estáveis por 20 mil passos com
+`R_forward→0` ou `=0`, no mesmo padrão já validado para a via aórtica).
 
 **Fase 3 — pericárdio + tônus venoso/PEEP altos, investigado, mitigado e
 depois corrigido na raiz (Fase 4):** durante a implementação da

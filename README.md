@@ -79,11 +79,15 @@ acumulador de métricas em tempo real (SW/PVA/MVO2/Ea) contra o cálculo
 offline, regressão da correção de causa raiz de `guardFlow` (PEEP=15 a
 partir de um estado recém-criado, tamponamento extremo + tônus venoso
 máximo simultâneos), (Fase 5) localização do último ciclo fechado,
-captura do loop "fantasma" e expansão do viewbox para incluí-lo, e (Fase 6)
+captura do loop "fantasma" e expansão do viewbox para incluí-lo, (Fase 6)
 as assinaturas de cada dispositivo de suporte mecânico (IABP → ↑PAD,
 Impella → ↑PAM e ↓EDV sob função comprometida, ECMO → ↑PAM sob falência
 quase completa da bomba nativa) e estabilidade com os 3 ligados
-simultaneamente no topo de suas faixas.
+simultaneamente no topo de suas faixas, e o piso de resistência valvar
+(`valves.ts`, MODEL.md D11) — correção de causa raiz que mantém as vias
+mitral/tricúspide/pulmonar estáveis mesmo com `R_forward→0` extremo (antes
+gerava `NaN` direto no cruzamento de pressão), sem alterar nenhum
+comportamento na faixa documentada dos sliders.
 
 ## Estrutura do projeto
 

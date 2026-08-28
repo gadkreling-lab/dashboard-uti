@@ -4,11 +4,16 @@
  * (piso mínimo aplicado) ou reporta o erro estruturado — nunca produz NaN
  * silencioso."
  *
- * A topologia da Fase 1 (MODEL.md 3.1) dá aos dois lados da válvula uma
+ * A topologia da Fase 1 (MODEL.md 3.1) dava aos dois lados da válvula uma
  * proteção diferente: o lado aórtico tem `Zc` em série (nunca é
- * verdadeiramente zero mesmo com `R_forward→0`); o lado mitral não tem
- * elemento em série análogo, então é o caso que efetivamente testa a
- * detecção de instabilidade.
+ * verdadeiramente zero mesmo com `R_forward→0`); o lado mitral não tinha
+ * elemento em série análogo. Corrigido na raiz em `valves.ts`
+ * (`RESISTANCE_FLOOR_MMHG_S_PER_ML`, ver a nota lá e `valves.test.ts`): o
+ * piso agora vive dentro da própria `valveFlow`, não depende de um
+ * elemento em série específico do circuito, então protege qualquer via
+ * (mitral, tricúspide, pulmonar — nenhuma delas tem `Zc`) igualmente à
+ * aórtica. Os dois testes abaixo hoje têm o mesmo desfecho (estável);
+ * mantidos como dois testes porque exercitam vias diferentes do circuito.
  */
 
 import { describe, expect, it } from "vitest";
@@ -31,24 +36,22 @@ function runUntilUnstableOrLimit(
 }
 
 describe("detecção de instabilidade", () => {
-  it("R_forward mitral extremo (→0): nunca produz NaN silencioso — instabilidade é detectada e reportada de forma estruturada", () => {
+  it("R_forward mitral extremo (→0): corrigido na raiz por RESISTANCE_FLOOR_MMHG_S_PER_ML em valveFlow, permanece estável", () => {
     const { report, steps } = runUntilUnstableOrLimit(
       { mitralRForward: 1e-8 },
       20_000,
     );
+    expect(report.stable).toBe(true);
+    expect(steps).toBe(20_000);
+  });
 
-    if (!report.stable) {
-      // Caminho esperado: instabilidade detectada explicitamente, com
-      // motivo e detalhe legíveis — nunca um estado silenciosamente NaN.
-      expect(["nan", "negativeVolume", "volumeDrift"]).toContain(
-        report.reason,
-      );
-      expect(report.detail).toBeTruthy();
-    } else {
-      // Caminho alternativo aceito pelo requisito: permaneceu estável
-      // (nenhum componente do estado é NaN/negativo/deriva excessiva).
-      expect(steps).toBe(20_000);
-    }
+  it("R_forward mitral literalmente zero: caso que antes produzia NaN direto (0×Infinity no cruzamento ΔP=0), agora também estável", () => {
+    const { report, steps } = runUntilUnstableOrLimit(
+      { mitralRForward: 0 },
+      20_000,
+    );
+    expect(report.stable).toBe(true);
+    expect(steps).toBe(20_000);
   });
 
   it("R_forward aórtico extremo (→0): protegido por Zc em série, permanece estável", () => {
@@ -60,13 +63,10 @@ describe("detecção de instabilidade", () => {
     expect(steps).toBe(20_000);
   });
 
-  it("nunca deixa NaN se propagar sem ser detectado: o primeiro passo já instável é sinalizado, não passos subsequentes com lixo", () => {
+  it("nunca deixa NaN se propagar sem ser detectado: o primeiro passo já é estável (piso de resistência), não um NaN escondido só descoberto depois", () => {
     const params = { ...defaultParams(), mitralRForward: 1e-8 };
     const sim = createSimulation(params);
     const report = stepSimulation(sim);
-    if (!report.stable) {
-      // Detectado imediatamente — não deixamos rodar mais passos "sujos".
-      expect(report.reason).toBeDefined();
-    }
+    expect(report.stable).toBe(true);
   });
 });

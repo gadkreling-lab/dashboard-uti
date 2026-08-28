@@ -392,9 +392,20 @@ derivada já somada, para preservar a conservação de volume por
 construção). Isso resolveu não só os 3 presets (que voltaram a aplicar de
 uma vez, sem rampa) como também, retroativamente, as fragilidades
 análogas já documentadas da Fase 3 (pericárdio+tônus venoso, PEEP=15) —
-ver MODEL.md 6/decisão D10 e `LIMITATIONS.md` para o relato completo,
-incluindo o que `guardFlow` **não** corrige (válvula com `R_forward→0`
-extremo — mecanismo diferente, gera `NaN` direto).
+ver MODEL.md 6/decisão D10 e `LIMITATIONS.md` para o relato completo.
+
+`guardFlow` **não** corrigia a válvula com `R_forward→0` extremo
+(mecanismo diferente — a condutância divergia para `+∞` e gerava `NaN`
+direto, não um fluxo finito drenando um compartimento além de V=0).
+Corrigido separadamente (mesma sessão): `valveFlow` (`valves.ts`) agora
+aplica um piso mínimo em `R_forward`/`R_regurg` antes de inverter
+(`RESISTANCE_FLOOR_MMHG_S_PER_ML=1e-4`, 10× abaixo do `min=0,001` dos
+sliders — inerte em toda a faixa alcançável pela UI). Protege mitral,
+tricúspide e pulmonar (nenhuma tem `Zc` em série, ao contrário da via
+aórtica) igualmente, por viver dentro da função primitiva que calcula o
+fluxo, não em quem a chama. Ver MODEL.md decisão D11 e `LIMITATIONS.md`
+para o relato completo; `valves.test.ts` para os testes da função
+isolada.
 
 **Testes da Fase 4:**
 - `pvaValidation.test.ts`: SW contra formas sintéticas (retângulo,
