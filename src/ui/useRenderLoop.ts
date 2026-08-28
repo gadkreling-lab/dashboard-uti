@@ -3,14 +3,23 @@
  * integração do worker (ARCHITECTURE.md Seção 3) — lê o ring buffer
  * diretamente de uma ref, nunca dispara re-render do React por frame.
  * Também mede fps (ARCHITECTURE.md Seção 6/8 — contador de desempenho
- * visível na UI). Fase 2: desenha os dois loops P-V (VE e VD).
+ * visível na UI). Fase 2: desenha os dois loops P-V (VE e VD). Fase 5:
+ * lê `ghostRef`/`showPhaseLabelsRef` (também refs, pelo mesmo motivo —
+ * nunca disparar re-render do React por frame) para o overlay "fantasma"
+ * de comparação antes/depois e as anotações de fase.
  */
 
 import { useEffect, useRef, useState } from "react";
 import type { SimParams } from "../core/params.ts";
-import { drawPvLoop } from "../render/canvasPvLoop.ts";
+import { dtIntegration } from "../core/params.ts";
+import { drawPvLoop, type LoopSnapshot } from "../render/canvasPvLoop.ts";
 import { drawTraces } from "../render/canvasTraces.ts";
 import type { RingBuffer } from "../render/ringBuffer.ts";
+
+export interface GhostSnapshots {
+  VE: LoopSnapshot | null;
+  VD: LoopSnapshot | null;
+}
 
 export function useRenderLoop(
   ringRef: React.RefObject<RingBuffer>,
@@ -18,6 +27,8 @@ export function useRenderLoop(
   pvVeCanvasRef: React.RefObject<HTMLCanvasElement | null>,
   pvVdCanvasRef: React.RefObject<HTMLCanvasElement | null>,
   tracesCanvasRef: React.RefObject<HTMLCanvasElement | null>,
+  ghostRef: React.RefObject<GhostSnapshots>,
+  showPhaseLabelsRef: React.RefObject<boolean>,
 ) {
   const [fps, setFps] = useState(0);
   const frameCountRef = useRef(0);
@@ -34,7 +45,9 @@ export function useRenderLoop(
       const params = paramsRef.current;
 
       if (ring && params) {
-        const samplesPerCycle = Math.round((60 / params.heartRate) / 0.0003);
+        const samplesPerCycle = Math.round((60 / params.heartRate) / dtIntegration.default);
+        const ghost = ghostRef.current;
+        const showPhaseLabels = showPhaseLabelsRef.current;
 
         if (pvVeCanvas) {
           const ctx = pvVeCanvas.getContext("2d");
@@ -47,6 +60,8 @@ export function useRenderLoop(
               params,
               samplesPerCycle,
               "VE",
+              ghost?.VE,
+              showPhaseLabels,
             );
           }
         }
@@ -61,6 +76,8 @@ export function useRenderLoop(
               params,
               samplesPerCycle,
               "VD",
+              ghost?.VD,
+              showPhaseLabels,
             );
           }
         }
@@ -84,7 +101,7 @@ export function useRenderLoop(
 
     rafId = requestAnimationFrame(frame);
     return () => cancelAnimationFrame(rafId);
-  }, [ringRef, paramsRef, pvVeCanvasRef, pvVdCanvasRef, tracesCanvasRef]);
+  }, [ringRef, paramsRef, pvVeCanvasRef, pvVdCanvasRef, tracesCanvasRef, ghostRef, showPhaseLabelsRef]);
 
   return fps;
 }

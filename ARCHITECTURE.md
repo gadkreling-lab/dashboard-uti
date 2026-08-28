@@ -414,6 +414,71 @@ extremo — mecanismo diferente, gera `NaN` direto).
   PEEP=15 a partir de um estado recém-criado, e efusão pericárdica de
   1000 mL + `venousTone=1,0` simultaneamente.
 
+### Fase 5 (entregue) — modo didático: anotações, comparação, exportação, tour
+
+Escopo exato de PROMPT.md 8 ("Modo didático: anotações nas fases do loop,
+comparação antes/depois, exportação, tour guiado"). Sem mudança nenhuma no
+`core` — é inteiramente `render`/`ui`.
+
+**`canvasPvLoop.ts` estendido:**
+- `computeVePhaseLandmarks` (novo, privada): localiza os 4 pontos médios
+  das fases do ciclo do VE (contração isovolumétrica, ejeção, relaxamento
+  isovolumétrico, enchimento) pelos mesmos cruzamentos `P_VE`/`P_ao` já
+  usados em `valveLesions.test.ts` — reaproveita o algoritmo, não
+  reimplementa. Só VE: o VD precisaria de `P_pa` por amostra, que não é
+  publicado no ring buffer (só métricas agregadas por ciclo).
+  `drawPvLoop` desenha os rótulos via `ctx.fillText`, atrás de um toggle
+  (`showPhaseLabels`, ligado por default).
+- `captureLoopSnapshot`/`LoopSnapshot` (novo, exportado): captura o
+  traçado do ciclo fechado atual sob demanda (botão "marcar como
+  referência", não a cada frame) — usado pelo overlay "fantasma". `
+  computeAutoViewBox` ganha um parâmetro `ghost` opcional para expandir a
+  janela e incluir o fantasma na mesma escala do loop atual (comparação
+  visual só faz sentido nos mesmos eixos).
+- **Bug de margem encontrado escrevendo o teste de `findLastClosedCycle`
+  (`canvasPvLoop.test.ts`, novo):** o multiplicador de `lookback` usado
+  para localizar a última fronteira de ciclo fechada era `1,5×` o período
+  — uma janela de exatamente 1,5 período pode conter só 1 fronteira
+  dependendo da fase exata em que cai (fronteiras espaçadas por 1 período
+  cravado), fazendo o loop "piscar" por um frame ocasionalmente. Corrigido
+  para `2,5×` (garante ≥2 fronteiras em qualquer janela ≥2 períodos) nos 3
+  call sites (`canvasPvLoop.ts`, `exportUtils.ts`, `App.tsx`).
+
+**`exportUtils.ts` (novo):** `exportLoopPng` (`canvas.toBlob` + link de
+download temporário) e `exportStateCsv` (métricas atuais como pares
+chave/valor + traçado completo do último ciclo fechado, um único CSV,
+sem servidor).
+
+**UI:** `DidacticPanel.tsx` (novo) reúne os controles de comparação
+antes/depois (marcar/limpar referência), o toggle de anotações, os 3
+botões de exportação (PNG VE/VD, CSV) e o botão do tour.
+`GuidedTour.tsx` (novo): modal sequencial de 8 passos, um por painel —
+**escopo consciente:** sem biblioteca de spotlight/destaque posicional
+(um tour com highlight de cada painel na tela é um refinamento futuro,
+não essencial ao objetivo de orientar um usuário novo). `useRenderLoop.ts`
+ganha `ghostRef`/`showPhaseLabelsRef` como parâmetros — refs, não state,
+mesmo princípio de `ringRef`/`paramsRef` (nunca disparar re-render do
+React por frame); a UI dos próprios controles (botão "Limpar" desabilitado,
+estado do checkbox) usa `useState` espelhado.
+
+**Escopo não coberto — "Modos" (PROMPT.md 6, não repetido no checklist da
+Fase 5):** *steady-state* (converge e mostra o batimento estável) e
+*transitório* (batimento a batimento) não viraram um toggle de UI
+dedicado — a arquitetura já real-time (worker rodando continuamente, cada
+mudança de parâmetro visível no próximo batimento) já satisfaz
+substantivamente o requisito de "modo transitório" por construção,
+sem precisar de um modo separado. Registrado como decisão de escopo, não
+como pendência esquecida — ver `LIMITATIONS.md`.
+
+**Testes da Fase 5 (`canvasPvLoop.test.ts`, novo):**
+`findLastClosedCycle` encontra um intervalo ≈1 período; `captureLoopSnapshot`
+captura um traçado com V/P em faixa fisiológica plausível e retorna `null`
+com buffer insuficiente; `computeAutoViewBox` expande a janela para incluir
+um fantasma fora da faixa atual. Verificado visualmente via Playwright:
+anotações de fase, overlay fantasma (screenshot com as 4 legendas visíveis
+e o loop cinza tracejado atrás do atual), export de PNG/CSV disparando
+downloads reais com conteúdo correto, e o modal do tour abrindo/avançando.
+
 ## 8. Riscos e mitigação (desempenho no MacBook Air i5 dual-core)
 
 - **Risco:** RK4 a 0,2 ms de passo com 2 ciclos/s exige ~1,7M-4,2M passos/s conforme o

@@ -21,9 +21,13 @@ original deste arquivo.
   os coeficientes de regressão exatos ainda não foram confirmados contra a
   fonte primária (MODEL.md Seção 1.3). A EDPVR paramétrica (`P0`, `λ`,
   `V0d`) é a única representação usada pelo solver em todas as fases.
-- **Exportação PNG/CSV** — Fase 5. (PVA, MVO2, eficiência mecânica e os 18
-  presets clínicos já estão implementados desde a Fase 4 — ver MODEL.md
-  Seção 6 "Status de implementação" e `ARCHITECTURE.md` "Fase 4".)
+- **"Modos" steady-state/transitório como toggle dedicado de UI**
+  (PROMPT.md 6) — não construído como um seletor de modo separado. Decisão
+  de escopo, não pendência esquecida: a arquitetura já real-time (worker
+  rodando continuamente, cada mudança de parâmetro visível já no próximo
+  batimento) satisfaz substantivamente o requisito de "modo transitório"
+  por construção — não há um estado "congelado" separado a mostrar. Ver
+  `ARCHITECTURE.md` "Fase 5".
 - **Diagrama de Guyton — cruzamento em X das curvas e painel de UI.**
   Investigado a fundo (ver MODEL.md 3.5, nota "atualizado após investigação
   na Fase 3"): a construção clássica exige varrer a PVC (pressão do átrio

@@ -4,7 +4,9 @@
  * — só operações de path do Canvas 2D, chamado a cada frame de
  * `requestAnimationFrame`. Fase 2: generalizado para desenhar tanto o loop
  * do VE quanto o do VD (mesma função, seletor de câmara). Fase 4: acrescenta
- * a reta de Ea (elastância arterial efetiva, só no painel do VE).
+ * a reta de Ea (elastância arterial efetiva, só no painel do VE). Fase 5:
+ * acrescenta o overlay "fantasma" de comparação antes/depois e anotações
+ * das 4 fases do ciclo (só VE — ver nota em `computeVePhaseLandmarks`).
  */
 
 import { ped, pes } from "../core/chambers.ts";
@@ -104,6 +106,7 @@ export function computeAutoViewBox(
   cycleRange: { tStart: number; tEnd: number } | null,
   lookbackSamples: number,
   chamber: PvChamber = "VE",
+  ghost?: LoopSnapshot | null,
 ): ViewBox {
   let vMin = Infinity;
   let vMax = -Infinity;
@@ -122,6 +125,18 @@ export function computeAutoViewBox(
       if (pMeasured < pMin) pMin = pMeasured;
       if (pMeasured > pMax) pMax = pMeasured;
     });
+  }
+
+  // Garante que o loop "fantasma" (Fase 5, comparação antes/depois) também
+  // caiba na janela — as duas alças precisam estar na mesma escala para a
+  // comparação visual fazer sentido.
+  if (ghost) {
+    for (let i = 0; i < ghost.v.length; i++) {
+      if (ghost.v[i] < vMin) vMin = ghost.v[i];
+      if (ghost.v[i] > vMax) vMax = ghost.v[i];
+      if (ghost.p[i] < pMin) pMin = ghost.p[i];
+      if (ghost.p[i] > pMax) pMax = ghost.p[i];
+    }
   }
 
   if (!Number.isFinite(vMin)) {
@@ -194,6 +209,106 @@ function computeEaLinePoints(
   return { edv, esv, pesTrue };
 }
 
+export interface LoopSnapshot {
+  v: Float32Array;
+  p: Float32Array;
+}
+
+/**
+ * Captura o traçado do último ciclo fechado atual (transmural) — usado
+ * pelo overlay "fantasma" de comparação antes/depois (Fase 5, PROMPT.md 6:
+ * "loop anterior em fantasma para comparação antes/depois"). Chamado sob
+ * demanda (botão "marcar como referência"), não a cada frame.
+ */
+export function captureLoopSnapshot(
+  ring: RingBuffer,
+  period: number,
+  lookbackSamples: number,
+  chamber: PvChamber,
+): LoopSnapshot | null {
+  const cycleRange = findLastClosedCycle(ring, period, lookbackSamples);
+  if (!cycleRange) return null;
+  const vArr: number[] = [];
+  const pArr: number[] = [];
+  ring.forEachInTimeRange(cycleRange.tStart, cycleRange.tEnd, lookbackSamples, (s) => {
+    vArr.push(volumeOf(s, chamber));
+    pArr.push(pressureOf(s, chamber));
+  });
+  if (vArr.length === 0) return null;
+  return { v: Float32Array.from(vArr), p: Float32Array.from(pArr) };
+}
+
+interface PhaseLandmark {
+  v: number;
+  p: number;
+  text: string;
+}
+
+/**
+ * Localiza os 4 pontos médios das fases do ciclo do VE (Fase 5, PROMPT.md
+ * 6: "anotações nas fases do loop") — contração isovolumétrica, ejeção,
+ * relaxamento isovolumétrico, enchimento — pelos mesmos cruzamentos de
+ * pressão/volume já usados em `valveLesions.test.ts` (fim da diástole =
+ * pico de volume; abertura/fechamento da valva aórtica = cruzamento
+ * `P_VE`/`P_ao`; abertura da mitral = volume voltando a subir acima do
+ * mínimo do ciclo). Só para o VE: a via aórtica é a única com `P_ao`
+ * disponível no ring buffer para localizar o cruzamento da valva — o VD
+ * precisaria de `P_pa`, que não é publicado por amostra (só métricas
+ * agregadas por ciclo, ver `protocol.ts`).
+ */
+function computeVePhaseLandmarks(
+  ring: RingBuffer,
+  cycleRange: { tStart: number; tEnd: number },
+  lookbackSamples: number,
+): PhaseLandmark[] {
+  const vs: number[] = [];
+  const pVes: number[] = [];
+  const pAos: number[] = [];
+  ring.forEachInTimeRange(cycleRange.tStart, cycleRange.tEnd, lookbackSamples, (s) => {
+    vs.push(s.vVe);
+    pVes.push(s.pVe);
+    pAos.push(s.pAo);
+  });
+  const n = vs.length;
+  if (n < 8) return [];
+
+  function argmax(arr: number[]): number {
+    let m = -Infinity;
+    let idx = 0;
+    for (let i = 0; i < arr.length; i++) if (arr[i] > m) { m = arr[i]; idx = i; }
+    return idx;
+  }
+  function firstAfter(start: number, pred: (i: number) => boolean): number {
+    for (let k = 1; k < n; k++) {
+      const idx = (start + k) % n;
+      if (pred(idx)) return idx;
+    }
+    return -1;
+  }
+  function midpoint(fromIdx: number, toIdx: number): { v: number; p: number } {
+    let offset = toIdx - fromIdx;
+    if (offset <= 0) offset += n;
+    const idx = (fromIdx + Math.floor(offset / 2)) % n;
+    return { v: vs[idx], p: pVes[idx] };
+  }
+
+  const edIdx = argmax(vs);
+  const aoOpenIdx = firstAfter(edIdx, (i) => pVes[i] >= pAos[i]);
+  if (aoOpenIdx === -1) return [];
+  const aoCloseIdx = firstAfter(aoOpenIdx, (i) => pVes[i] < pAos[i]);
+  if (aoCloseIdx === -1) return [];
+  const esv = vs[aoCloseIdx];
+  const mitralOpenIdx = firstAfter(aoCloseIdx, (i) => vs[i] > esv + 1);
+  if (mitralOpenIdx === -1) return [];
+
+  return [
+    { ...midpoint(edIdx, aoOpenIdx), text: "Contração isovolumétrica" },
+    { ...midpoint(aoOpenIdx, aoCloseIdx), text: "Ejeção" },
+    { ...midpoint(aoCloseIdx, mitralOpenIdx), text: "Relaxamento isovolumétrico" },
+    { ...midpoint(mitralOpenIdx, edIdx), text: "Enchimento" },
+  ];
+}
+
 function toCanvasX(v: number, vb: ViewBox, width: number): number {
   return ((v - vb.vMin) / (vb.vMax - vb.vMin)) * width;
 }
@@ -209,13 +324,21 @@ export function drawPvLoop(
   params: SimParams,
   samplesForOneCycle: number,
   chamber: PvChamber = "VE",
+  ghost?: LoopSnapshot | null,
+  showPhaseLabels?: boolean,
 ): void {
   ctx.clearRect(0, 0, width, height);
 
   const period = 60 / params.heartRate;
-  const lookback = Math.round(samplesForOneCycle * 1.5);
+  // 2.5x, não 1.5x: uma janela de exatamente 1,5 período pode conter só 1
+  // fronteira de ciclo dependendo da fase exata em que cai (fronteiras são
+  // espaçadas por exatamente 1 período) — descoberto escrevendo o teste de
+  // `findLastClosedCycle` na Fase 5. Qualquer janela ≥2 períodos sempre
+  // contém pelo menos 2 fronteiras; 2,5x dá margem confortável para
+  // arredondamento.
+  const lookback = Math.round(samplesForOneCycle * 2.5);
   const cycleRange = findLastClosedCycle(ring, period, lookback);
-  const vb = computeAutoViewBox(ring, params, cycleRange, lookback, chamber);
+  const vb = computeAutoViewBox(ring, params, cycleRange, lookback, chamber, ghost);
   const cp = chamberParams(params, chamber);
 
   // grade de fundo
@@ -231,6 +354,24 @@ export function drawPvLoop(
     ctx.lineTo(width, y);
   }
   ctx.stroke();
+
+  // loop "fantasma" (Fase 5) — snapshot de referência, desenhado por baixo
+  // de tudo (grade já ok, mas antes da ESPVR/EDPVR/loop atual).
+  if (ghost && ghost.v.length > 0) {
+    ctx.strokeStyle = "rgba(201, 209, 217, 0.4)";
+    ctx.lineWidth = 1.5;
+    ctx.setLineDash([3, 3]);
+    ctx.beginPath();
+    for (let i = 0; i < ghost.v.length; i++) {
+      const x = toCanvasX(ghost.v[i], vb, width);
+      const y = toCanvasY(ghost.p[i], vb, height);
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.closePath();
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
 
   // ESPVR (reta) — Pes(V) = Ees(V-V0)
   ctx.strokeStyle = "#e07a5f";
@@ -319,6 +460,20 @@ export function drawPvLoop(
       ctx.lineTo(toCanvasX(eaPoints.esv, vb, width), toCanvasY(eaPoints.pesTrue, vb, height));
       ctx.stroke();
       ctx.setLineDash([]);
+    }
+  }
+
+  // anotações das 4 fases do ciclo (Fase 5) — só VE, ver nota em
+  // `computeVePhaseLandmarks`.
+  if (chamber === "VE" && cycleRange && showPhaseLabels) {
+    const landmarks = computeVePhaseLandmarks(ring, cycleRange, lookback);
+    ctx.font = "10px system-ui, sans-serif";
+    ctx.fillStyle = "#c9d1d9";
+    ctx.textAlign = "center";
+    for (const lm of landmarks) {
+      const x = toCanvasX(lm.v, vb, width);
+      const y = toCanvasY(lm.p, vb, height);
+      ctx.fillText(lm.text, x, y - 8);
     }
   }
 

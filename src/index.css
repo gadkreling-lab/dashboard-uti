@@ -58,11 +58,12 @@ body {
 .app-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(420px, 1fr)) 320px;
-  grid-template-rows: auto auto auto;
+  grid-template-rows: auto auto auto auto;
   gap: 16px;
 }
 
-.presets-panel {
+.presets-panel,
+.didactic-panel {
   grid-column: 1 / -1;
 }
 
@@ -198,6 +199,10 @@ button {
   cursor: pointer;
   font-size: 13px;
 }
+button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
 button:hover {
   border-color: var(--accent);
 }
@@ -233,4 +238,99 @@ button:hover {
   .controls-panel {
     grid-row: auto;
   }
+}
+
+/* Fase 5 — ferramentas didáticas */
+
+.didactic-group {
+  margin: 0 0 14px;
+}
+.didactic-group:last-child {
+  margin-bottom: 0;
+}
+
+.didactic-group-label {
+  display: block;
+  font-size: 12px;
+  color: var(--text-dim);
+  margin-bottom: 6px;
+}
+
+.didactic-buttons {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.didactic-checkbox {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.tour-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(10, 11, 14, 0.7);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 100;
+  padding: 16px;
+}
+
+.tour-modal {
+  background: var(--panel-bg);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 20px 24px;
+  max-width: 480px;
+  width: 100%;
+}
+
+.tour-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+
+.tour-step-count {
+  font-size: 12px;
+  color: var(--text-dim);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.tour-close {
+  background: transparent;
+  border: none;
+  color: var(--text-dim);
+  font-size: 16px;
+  cursor: pointer;
+  padding: 2px 6px;
+}
+.tour-close:hover {
+  color: var(--text);
+  border-color: transparent;
+}
+
+.tour-modal h3 {
+  margin: 0 0 8px;
+  font-size: 17px;
+}
+
+.tour-modal p {
+  margin: 0 0 16px;
+  color: var(--text);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.tour-footer {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
 }

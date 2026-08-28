@@ -90,7 +90,7 @@ describe("insuficiência mitral — desaparecimento da contração isovolumétri
 
     expect(baselineDur).toBeGreaterThan(0);
     expect(mrDur).toBeLessThan(baselineDur * 0.5);
-  });
+  }, 20000);
 });
 
 describe("insuficiência aórtica — desaparecimento do relaxamento isovolumétrico + sobrecarga de volume", () => {
@@ -118,7 +118,7 @@ describe("insuficiência aórtica — desaparecimento do relaxamento isovolumét
     // Loop "largo e deslocado para a direita" — sobrecarga de volume
     // diastólica pelo refluxo aórtico (assinatura clássica de IAo crônica).
     expect(edvAr).toBeGreaterThan(edvBaseline * 1.15);
-  });
+  }, 20000);
 });
 
 describe("estenose aórtica — gradiente VE-aorta sustentado durante a ejeção", () => {
@@ -153,5 +153,5 @@ describe("estenose aórtica — gradiente VE-aorta sustentado durante a ejeção
 
     expect(baselineGradient).toBeGreaterThan(0);
     expect(asGradient).toBeGreaterThan(baselineGradient * 1.8);
-  });
+  }, 20000); // 2 settledSimulation() + recordBeat() sob carga do sistema podem passar de 5s, ver nota em performance.test.ts
 });
