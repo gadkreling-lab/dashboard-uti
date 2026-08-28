@@ -375,15 +375,26 @@ por-amostra).
   ESPVR no extremo errado do volume, inflando a escala vertical 2-3× e
   espremendo a alça real).
 
-**Fragilidade numérica descoberta e mitigada nesta fase:** 3 presets
-(choque séptico, diurético/diálise, PEEP alto) desestabilizavam
-(`negativeVolume` no AD, por margem de centésimos de mL) ao aplicar sua
-mudança completa de uma vez, mesmo a partir de um estado já assentado —
-mesma família de fragilidade do AD (EDPVR ultra-complacente perto do
-basal) já documentada na investigação de Guyton da Fase 3. Mitigado
-aplicando a mudança em **rampa curta** (10 passos, ~4s) em vez de um salto
-instantâneo — replica o caminho comprovadamente estável de um usuário
-arrastando um slider aos poucos (`useSimWorker.ts`, ver MODEL.md 6).
+**Fragilidade numérica descoberta e corrigida na raiz nesta fase
+(`guardFlow`):** 3 presets (choque séptico, diurético/diálise, PEEP alto)
+desestabilizavam (`negativeVolume` no AD, por margem de centésimos de mL)
+ao aplicar sua mudança completa de uma vez, mesmo a partir de um estado já
+assentado — mesma família de fragilidade do AD (EDPVR ultra-complacente
+perto do basal) já documentada na investigação de Guyton da Fase 3. A
+primeira hipótese (erro de discretização do RK4 perto da descontinuidade)
+foi **testada e refutada**: sub-passos até 50× mais finos reproduziam o
+mesmo overshoot exato — não é artefato numérico, é a própria solução exata
+da EDO. Causa real: um fluxo dirigido só por gradiente de pressão não tem
+piso físico em V=0. Corrigido em `circulation.ts#guardFlow` — cada um dos 8
+fluxos do circuito é multiplicado por um fator suave baseado no volume do
+compartimento que está drenando (`V/(V+0,1mL)`), aplicado ao fluxo (não à
+derivada já somada, para preservar a conservação de volume por
+construção). Isso resolveu não só os 3 presets (que voltaram a aplicar de
+uma vez, sem rampa) como também, retroativamente, as fragilidades
+análogas já documentadas da Fase 3 (pericárdio+tônus venoso, PEEP=15) —
+ver MODEL.md 6/decisão D10 e `LIMITATIONS.md` para o relato completo,
+incluindo o que `guardFlow` **não** corrige (válvula com `R_forward→0`
+extremo — mecanismo diferente, gera `NaN` direto).
 
 **Testes da Fase 4:**
 - `pvaValidation.test.ts`: SW contra formas sintéticas (retângulo,
@@ -396,10 +407,12 @@ arrastando um slider aos poucos (`useSimWorker.ts`, ver MODEL.md 6).
   baseline durante a ejeção (o baseline não é ~0 — ver nota no teste sobre
   a contribuição de `Zc`).
 - `presets.test.ts`: os 18 presets assentam de forma estável (30
-  batimentos); os 3 de duas etapas também exercitam a rampa da segunda
-  etapa.
+  batimentos), aplicados de uma vez.
 - `cycleMetricsTracker.test.ts` estendido: SW/PVA/MVO2/Ea do acumulador
   streaming convergem para o cálculo offline (<5%).
+- `closedLoopFase3.test.ts` ganha 2 testes de regressão para `guardFlow`:
+  PEEP=15 a partir de um estado recém-criado, e efusão pericárdica de
+  1000 mL + `venousTone=1,0` simultaneamente.
 
 ## 8. Riscos e mitigação (desempenho no MacBook Air i5 dual-core)
 

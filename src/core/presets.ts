@@ -11,10 +11,21 @@
  * Cada preset é um objeto de *overrides* completos sobre `defaultParams()`
  * (não deltas incrementais sobre o estado atual) — selecionar um preset
  * reaplica o cenário inteiro de forma reprodutível, independente de que
- * sliders o usuário tenha mexido antes. Alguns presets também injetam um
- * bolus de volume uma única vez ao serem aplicados (`bolusMl`, negativo =
- * remoção) — é a mesma operação de `injectVolume` já usada pelo botão de
- * bolus manual, só automatizada aqui (ver `useSimWorker.ts`/`App.tsx`).
+ * sliders o usuário tenha mexido antes, e é aplicado de uma vez (não em
+ * rampa) diretamente no reset. Alguns presets também injetam um bolus de
+ * volume uma única vez ao serem aplicados (`bolusMl`, negativo = remoção)
+ * — é a mesma operação de `injectVolume` já usada pelo botão de bolus
+ * manual, só automatizada aqui (ver `useSimWorker.ts`/`App.tsx`).
+ *
+ * **Nota histórica:** até a correção de causa raiz descrita em
+ * `circulation.ts#guardFlow` (MODEL.md 6/D10), 3 destes presets (choque
+ * séptico, diurético/diálise, PEEP alto) precisavam de uma aplicação em
+ * duas etapas — assentar primeiro, só depois aplicar a mudança em rampa —
+ * porque aplicá-los de uma vez a partir do reset desestabilizava o AD
+ * (`negativeVolume` por margem de centésimos de mL). Com `guardFlow`
+ * impedindo qualquer fluxo de drenar um compartimento abaixo de zero,
+ * todos os 18 presets aplicam de uma vez, como os demais — verificado em
+ * `presets.test.ts`.
  */
 
 import { defaultParams, type SimParams } from "./params.ts";
@@ -27,40 +38,11 @@ export interface Preset {
   paramOverrides?: Partial<SimParams>;
   /** Bolus de volume aplicado uma vez ao entrar no preset (mL; negativo = remoção). */
   bolusMl?: number;
-  /**
-   * Aplicado ~20 s depois (ao vivo, via `setParams`, NÃO via reset) — não
-   * no momento do reset inicial. Necessário para presets cuja perturbação,
-   * aplicada direto num estado recém-criado (não assentado), aciona uma
-   * fragilidade numérica pré-existente e já documentada: o AD tem EDPVR
-   * extremamente complacente perto do range basal (mesma observação da
-   * investigação de Guyton na Fase 3, ver LIMITATIONS.md), o que deixa o
-   * primeiro fração de segundo do primeiro batimento — antes de qualquer
-   * relação de pressão entre câmaras ter se estabelecido — sensível a
-   * qualquer perturbação simultânea ao "nascimento" da simulação. A
-   * mitigação replica a metodologia já validada em `closedLoopFase3.test.ts`
-   * para PEEP: assenta primeiro em condição basal, só then aplica a
-   * mudança — exatamente como um usuário mexendo um slider numa simulação
-   * já rodando (caminho comprovadamente estável).
-   */
-  settleThenParams?: Partial<SimParams>;
-  /** Análogo a `settleThenParams`, mas para um bolus (ex.: diurético/diálise). */
-  settleThenBolusMl?: number;
 }
 
-/** Reconstrói o objeto de parâmetros completo de um preset (defaults + overrides), SEM incluir `settleThenParams`. */
+/** Reconstrói o objeto de parâmetros completo de um preset (defaults + overrides). */
 export function presetParams(preset: Preset): SimParams {
   return { ...defaultParams(), ...(preset.paramOverrides ?? {}) };
-}
-
-/**
- * Reconstrói os parâmetros "de destino" de um preset — defaults +
- * overrides + `settleThenParams` mesclados — usado para semear os sliders
- * da UI com o cenário completo pretendido, mesmo em presets de duas
- * etapas (o usuário vê onde a simulação está indo, não o passo
- * intermediário "ainda assentando").
- */
-export function presetFinalParams(preset: Preset): SimParams {
-  return { ...presetParams(preset), ...(preset.settleThenParams ?? {}) };
 }
 
 export const presets: Preset[] = [
@@ -72,8 +54,8 @@ export const presets: Preset[] = [
   {
     id: "septic-shock",
     label: "Choque séptico",
-    note: "↓Rp e ↑svUnstressedBase (vasoplegia/venodilatação — mais volume pooling no leito não-estressado, ↓MSFP), depressão miocárdica variável (↓Ees_VE moderado), taquicardia compensatória. Aplicado em 2 etapas (assenta ~20s no basal antes de entrar em choque) — ver nota em `settleThenParams`.",
-    settleThenParams: {
+    note: "↓Rp e ↑svUnstressedBase (vasoplegia/venodilatação — mais volume pooling no leito não-estressado, ↓MSFP), depressão miocárdica variável (↓Ees_VE moderado), taquicardia compensatória.",
+    paramOverrides: {
       Rp: 0.45,
       svUnstressedBase: 3400,
       Ees_VE: 1.6,
@@ -219,19 +201,16 @@ export const presets: Preset[] = [
   {
     id: "high-peep",
     label: "Efeito de PEEP alto",
-    note: "Ventilação mecânica com PEEP=10 mmHg (MODEL.md 4.4) — ↓SV com divergência entre pressão de enchimento medida (↑) e transmural (quase inalterada). Valor dentro da faixa verificada estável a partir do regime assentado (PEEP=15 desestabiliza mesmo assentado — ver LIMITATIONS.md). Aplicado em 2 etapas (assenta ~20s com PEEP=0 antes do degrau) — ver nota em `settleThenParams`.",
+    note: "Ventilação mecânica com PEEP=10 mmHg (MODEL.md 4.4) — ↓SV com divergência entre pressão de enchimento medida (↑) e transmural (quase inalterada). Valor dentro da faixa verificada estável a partir do regime assentado (PEEP=15 desestabiliza mesmo assentado — ver LIMITATIONS.md).",
     paramOverrides: {
       pthMode: "peep",
-      peepLevel: 0,
-    },
-    settleThenParams: {
       peepLevel: 10,
     },
   },
   {
     id: "diuretic-dialysis",
     label: "Diurético / diálise",
-    note: "Balanço hídrico negativo (remoção de volume por diurético ou ultrafiltração) — preset aprovado como emenda ao escopo original (ver MODEL.md 'Emendas ao escopo original'); mecanicamente idêntico ao bolus de fluido, com volumeMl negativo. Aplicado ~20s após o assentamento (não no reset a frio) — ver nota em `settleThenBolusMl`.",
-    settleThenBolusMl: -400,
+    note: "Balanço hídrico negativo (remoção de volume por diurético ou ultrafiltração) — preset aprovado como emenda ao escopo original (ver MODEL.md 'Emendas ao escopo original'); mecanicamente idêntico ao bolus de fluido, com volumeMl negativo.",
+    bolusMl: -400,
   },
 ];

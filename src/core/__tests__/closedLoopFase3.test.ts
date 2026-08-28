@@ -12,14 +12,17 @@
 import { describe, expect, it } from "vitest";
 import { steadyBeatMetrics, settledSimulation } from "./testHelpers.ts";
 import { instantaneousQuantities } from "../circulation.ts";
-import { advanceSimulation } from "../simulation.ts";
+import { advanceSimulation, createSimulation } from "../simulation.ts";
 import { computeBeatMetrics, recordBeat } from "../metrics.ts";
+import { defaultParams } from "../params.ts";
 
 describe("tamponamento pericárdico", () => {
-  // Efusão de 300 mL — dentro da faixa numericamente estável verificada
-  // empiricamente com boa margem (ver nota de calibração em params.ts:
-  // instável a partir de ~500 mL nos defaults atuais), grande o bastante
-  // para produzir um sinal fisiológico claro.
+  // Efusão de 300 mL — dentro da faixa do slider (0-500 mL), grande o
+  // bastante para produzir um sinal fisiológico claro. A instabilidade
+  // acima de ~500 mL documentada nas Fases 2/3 foi corrigida na raiz por
+  // `guardFlow` (MODEL.md 6/D10) — ver teste de regressão abaixo; o slider
+  // continua limitado a 500 mL por ser já um derrame clinicamente extremo,
+  // não por limite numérico.
   const baseline = steadyBeatMetrics();
   const tamponade = steadyBeatMetrics({ pericardialEffusionMl: 300 });
 
@@ -43,21 +46,27 @@ describe("tamponamento pericárdico", () => {
 
     expect(spreadTamponade).toBeLessThan(spreadBaseline);
   }, 20000);
+
+  it("permanece estável bem além do antigo limite documentado (efusão=1000 mL + venousTone=1,0, regressão de guardFlow)", () => {
+    const params = { ...defaultParams(), pericardialEffusionMl: 1000, venousTone: 1.0 };
+    const sim = createSimulation(params);
+    const report = advanceSimulation(sim, 30 * (60 / sim.params.heartRate));
+    expect(report.stable).toBe(true);
+  }, 20000);
 });
 
 describe("pressão intratorácica — PEEP", () => {
-  // Nota de metodologia (investigada empiricamente): aplicar PEEP a partir
-  // de um estado *recém-criado* (volumes iniciais da Fase 2, não
-  // convergidos) produz um transiente inicial grande o bastante para
-  // derrubar o RK4 nos primeiros ~0,2s — o retorno venoso reverte
-  // abruptamente (`qVenousReturn` bem negativo) antes de o AD acumular
-  // volume suficiente para absorver o choque. Isso não acontece a partir de
-  // um estado já em regime estável (a mudança de `Pth` ainda é um degrau,
-  // mas o AD parte de um volume/pressão que já reflete um batimento
-  // completo, não o "chute" inicial) — por isso o teste assenta a
-  // simulação SEM PEEP primeiro e só depois aplica `pthMode="peep"`, que é
-  // de qualquer forma o cenário clinicamente certo (paciente em regime
-  // estável recebe PEEP, não "nasce" com PEEP já ligado).
+  // Nota de metodologia: o teste ainda assenta a simulação SEM PEEP
+  // primeiro e só depois aplica `pthMode="peep"` porque é o cenário
+  // clinicamente certo (paciente em regime estável recebe PEEP, não "nasce"
+  // com PEEP já ligado) — não porque seja mais necessário para estabilidade
+  // numérica. Aplicar PEEP a partir de um estado recém-criado costumava
+  // derrubar o RK4 (retorno venoso revertendo abruptamente antes do AD
+  // acumular volume suficiente para absorver o choque) — corrigido na raiz
+  // por `guardFlow` (`circulation.ts`, MODEL.md 6/D10): nenhum fluxo pode
+  // mais drenar um compartimento abaixo de zero, então mesmo PEEP=15 a
+  // partir de um estado recém-criado agora é estável — ver
+  // `"PEEP mesmo em cenários antes fragilizados"` abaixo.
   function applyPeepToSettled(peepLevel: number) {
     const sim = settledSimulation({}, 30);
     const beatDur = 60 / sim.params.heartRate;
@@ -73,10 +82,7 @@ describe("pressão intratorácica — PEEP", () => {
   }
 
   const baseline = steadyBeatMetrics();
-  // PEEP=10 mmHg: alto o bastante para um sinal claro, dentro da faixa
-  // verificada estável a partir de um estado assentado (ver nota acima —
-  // PEEP=15 desestabiliza mesmo a partir do regime estável, registrado
-  // como fragilidade conhecida em LIMITATIONS.md).
+  // PEEP=10 mmHg: alto o bastante para um sinal claro.
   const withPeep = applyPeepToSettled(10);
 
   it("↓ SV com PEEP alto", () => {
@@ -94,5 +100,15 @@ describe("pressão intratorácica — PEEP", () => {
     const deltaMeasured = withPeep.raMeanMeasured - baseline.raMeanMeasured;
     const deltaTransmural = withPeep.raMeanTransmural - baseline.raMeanTransmural;
     expect(deltaTransmural).toBeLessThan(deltaMeasured);
+  });
+
+  it("PEEP mesmo em cenários antes fragilizados: PEEP=15 a partir de um estado recém-criado (regressão de guardFlow)", () => {
+    // Antes de guardFlow (MODEL.md 6/D10), isto desestabilizava mesmo a
+    // partir do regime estável — agora é estável até a partir do estado
+    // recém-criado (não assentado), o pior caso.
+    const params = { ...defaultParams(), pthMode: "peep" as const, peepLevel: 15 };
+    const sim = createSimulation(params);
+    const report = advanceSimulation(sim, 20 * (60 / sim.params.heartRate));
+    expect(report.stable).toBe(true);
   });
 });

@@ -150,6 +150,11 @@ detecta e reporta o problema de forma estruturada — não silenciosamente.
 Isso **não ocorre com os sliders na faixa documentada** (a UI não permite
 valores fora de `min`/`max`), mas é uma fragilidade a ter em mente ao
 calibrar presets futuros que envolvam resistência valvar muito baixa.
+**Nota (Fase 4):** `guardFlow` (ver abaixo) não corrige isso — é um
+mecanismo diferente (a condutância da válvula explode para `+∞` quando
+`R_forward→0`, produzindo `NaN` direto, não um fluxo finito drenando um
+compartimento além de V=0) — confirmado ainda reproduzível depois de
+`guardFlow` entrar em produção.
 
 **Fase 2:** o Windkessel pulmonar de 2 elementos (`MODEL.md` 3.3) não tem
 `Zc` — logo a **válvula pulmonar**, como a mitral, também não tem elemento
@@ -158,66 +163,68 @@ teste dedicado análogo a `instability.test.ts` (que hoje só exercita
 mitral/aórtica); mesma ressalva de "não ocorre dentro da faixa documentada
 dos sliders" se aplica.
 
-**Fase 3 — pericárdio + tônus venoso/PEEP altos, investigado e mitigado
-(mas não eliminado):** durante a implementação da interdependência
-ventricular, o RK4 de passo fixo divergia (volume negativo astronômico,
-até `~1e28` mL) sob combinações de `venousTone` alto (≥0,6) com o
-pericárdio ativo, e também sob PEEP aplicado a partir de um estado
-recém-criado. Investigação (documentada em detalhe em `MODEL.md` 4.2–4.4,
-decisões D7/D8):
+**Fase 3 — pericárdio + tônus venoso/PEEP altos, investigado, mitigado e
+depois corrigido na raiz (Fase 4):** durante a implementação da
+interdependência ventricular, o RK4 de passo fixo divergia (volume
+negativo astronômico, até `~1e28` mL) sob combinações de `venousTone` alto
+(≥0,6) com o pericárdio ativo, e também sob PEEP aplicado a partir de um
+estado recém-criado. Investigação (documentada em detalhe em `MODEL.md`
+4.2–4.4, decisões D7/D8):
 - Um bug real foi encontrado e corrigido no *fallback* de bisseção do
   solver septal (guarda de sinal invertida para uma função estritamente
   decrescente) — mas isso **não** era a causa principal da instabilidade.
-- A causa raiz é estrutural: a exponencial do pericárdio soma os 4 volumes
-  de câmara simultaneamente (diferente de qualquer EDPVR isolada, que só
-  depende do volume da própria câmara), criando um acoplamento
-  qualitativamente mais "rígido" para o RK4 explícito. Confirmado isolando
-  cada mecanismo novo da Fase 3 — só o pericárdio, isolado (com o septo
-  quase rígido), já reproduz a instabilidade.
+- A causa raiz estrutural identificada na Fase 3: a exponencial do
+  pericárdio soma os 4 volumes de câmara simultaneamente (diferente de
+  qualquer EDPVR isolada, que só depende do volume da própria câmara),
+  criando um acoplamento qualitativamente mais "rígido" para o RK4
+  explícito. Confirmado isolando cada mecanismo novo da Fase 3 — só o
+  pericárdio, isolado (com o septo quase rígido), já reproduz a
+  instabilidade.
 - Um efeito colateral relacionado: sob restrição pericárdica os gradientes
   atrioventriculares ficam comprimidos perto de zero, expondo o "canto" do
   modelo de válvula diodo (mesma família de fragilidade documentada acima
   para mitral/pulmonar) — daí a suavização de condutância introduzida em
   `valves.ts` (blend sigmoide em ±0,1 mmHg em torno de `ΔP=0`).
-- Mitigação aplicada: `λp` recalibrado 10× mais suave (200, não 0,02),
-  `pericardialEffusionMl` com faixa reduzida para 0–500 mL, e a suavização
-  de válvula acima. Isso resolveu a instabilidade para o **espaço de
-  parâmetros coberto pela suíte de testes** (venousTone até 1,0 sem
-  efusão; efusão até 300 mL sem tônus alto; PEEP até 10 mmHg a partir de um
-  estado assentado).
-- **Continua fragilizado (não resolvido, apenas fora da faixa exercitada
-  pelos testes/sliders):** PEEP=15 mmHg mesmo a partir de um estado
-  assentado; efusão pericárdica acima de ~500–550 mL; a combinação
-  simultânea de `venousTone≈1,0` **e** efusão grande. `peepLevel` e
-  `pericardialEffusionMl` têm faixas de slider reduzidas especificamente
-  para manter o usuário dentro da região verificada estável, mas a fronteira
-  exata não foi mapeada exaustivamente — um recalibração futura mais fina
-  (possivelmente com passo de integração adaptativo perto de restrição
-  pericárdica alta, em vez de só reduzir `λp` globalmente) fica como
-  trabalho futuro caso essa faixa precise ser ampliada.
+- Mitigação aplicada na Fase 3: `λp` recalibrado 10× mais suave (200, não
+  0,02), `pericardialEffusionMl` com faixa reduzida para 0–500 mL, e a
+  suavização de válvula acima.
+- **Corrigido na raiz na Fase 4 por `guardFlow`** (`circulation.ts`,
+  MODEL.md 6/D10): investigando uma fragilidade relacionada (AD sob
+  presets clínicos, ver abaixo), foi identificado que a causa de fundo
+  comum a *todos* esses episódios é a mesma — um fluxo dirigido só por
+  gradiente de pressão pode, na solução exata da EDO (confirmado
+  empiricamente: sub-passos até 50× mais finos não mudam o resultado, não
+  é erro de discretização), continuar drenando um compartimento além de
+  V=0 quando a realimentação de pressão local é fraca demais para conter o
+  desequilíbrio a tempo. `guardFlow` aplica um piso físico direto em cada
+  um dos 8 fluxos do circuito (não na derivada já somada, para preservar a
+  conservação de volume por construção). **Resultado, testado e verificado
+  (não é só a expectativa teórica):** `venousTone=1,0` + efusão pericárdica
+  de 1000 mL simultaneamente, e PEEP=15 mmHg a partir de um estado
+  recém-criado (o pior caso, pior que qualquer coisa testado antes), agora
+  são estáveis — ver os dois testes de regressão em
+  `closedLoopFase3.test.ts`. As faixas de slider (`peepLevel` até 30,
+  `pericardialEffusionMl` até 500) continuam como estão por realismo
+  clínico, não mais por limite numérico.
 
-**Fase 4 — mudança de parâmetros/bolus grande e instantânea desestabiliza o
-AD, mesmo a partir de estado assentado (mitigada via rampa, não
-eliminada):** ao implementar os presets clínicos, 3 deles (choque séptico,
-diurético/diálise, PEEP alto) produziam `negativeVolume` no AD (por margens
-minúsculas, centésimos de mL) alguns passos depois de aplicar sua mudança
-completa de uma só vez — mesmo já a partir de um estado periódico assentado
-(não só a partir de um reset a frio). Mesma família de fragilidade do AD já
-descrita acima para o pericárdio (EDPVR extremamente complacente perto do
-range basal — a mesma observação da investigação de Guyton, ver MODEL.md
-3.5): qualquer degrau instantâneo grande o bastante, em vários parâmetros
-simultâneos ou num bolus grande, pode empurrar o AD momentaneamente abaixo
-de zero porque o RK4 de passo fixo não "vê" a descontinuidade chegando.
-**Mitigação:** esses 3 presets aplicam sua segunda etapa em rampa curta (10
-passos ao longo de ~4s, `useSimWorker.ts`) em vez de um salto único —
-resolveu para os 18 presets testados (`presets.test.ts`), mas não é uma
-correção estrutural do solver: um usuário programaticamente forçando um
-salto grande de parâmetros de uma vez (fora do caminho dos presets/sliders
-da UI, que sempre variam gradualmente) ainda pode reproduzir o mesmo
-sintoma. Não investigado a fundo se um passo de integração adaptativo ou
-uma reformulação da EDPVR do AD eliminaria a causa raiz — fica como
-observação para trabalho futuro, análoga à nota já registrada acima para o
-pericárdio.
+**Fase 4 — mudança de parâmetros/bolus grande e instantânea desestabilizava
+o AD (corrigida na raiz pelo mesmo `guardFlow` acima):** ao implementar os
+presets clínicos, 3 deles (choque séptico, diurético/diálise, PEEP alto)
+produziam `negativeVolume` no AD (por margens minúsculas, centésimos de mL)
+alguns passos depois de aplicar sua mudança completa de uma só vez — mesmo
+já a partir de um estado periódico assentado. A investigação inicial
+tentou refinar o passo de integração transitoriamente após uma perturbação
+(hipótese: artefato de discretização) — **testado e descartado**: sub-passos
+até 50× mais finos produziam exatamente o mesmo overshoot (até a terceira
+casa decimal), provando que não era erro de discretização, e sim a própria
+solução exata da EDO se comportando assim sob um degrau grande o bastante.
+A correção real (`guardFlow`, ver acima) ataca o mecanismo físico
+verdadeiro — nenhum fluxo pode mais drenar um compartimento abaixo de
+zero, independente de quão grande ou instantânea seja a perturbação que o
+originou. Com isso, os 3 presets voltaram a aplicar sua mudança de uma vez
+só, como os demais 15 (não precisam mais da rampa de duas etapas que era
+usada antes) — verificado em `presets.test.ts` e nos testes de regressão
+citados acima.
 
 ## Fora de escopo em qualquer fase deste projeto (limitações estruturais do formalismo de parâmetros concentrados)
 

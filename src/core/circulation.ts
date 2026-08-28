@@ -163,6 +163,41 @@ export function unstressedEffective(base: number, venousTone: number): number {
   return base * (1 - venousTone);
 }
 
+/**
+ * Largura da rampa de proteção de `guardFlow` (mL) — ver nota ali. Pequena
+ * o bastante para ficar inerte em qualquer volume fisiológico normal (a
+ * câmara mais vazia do regime calibrado tem dezenas de mL — guard ≈ 1 a
+ * partir de ~5 mL já), grande o bastante para efetivamente conter o
+ * overshoot de ~0,03 mL observado sob perturbação instantânea (Fase 4).
+ */
+const VOLUME_FLOOR_EPS_ML = 0.1;
+
+/**
+ * Protege um fluxo bruto para que ele não continue drenando um
+ * compartimento cujo volume já está perto de zero — o sangue que sairia
+ * simplesmente não está mais lá. Sem isso, um fluxo dirigido só por
+ * gradiente de pressão pode, na solução *exata* da EDO (não é erro de
+ * discretização — confirmado empiricamente integrando com sub-passos até
+ * 50× mais finos, sem nenhuma mudança no resultado), continuar drenando um
+ * compartimento além de V=0 por um instante, sempre que uma perturbação
+ * externa instantânea (mudança de parâmetro, bolus) cria um desequilíbrio
+ * fluxo-de-saída > fluxo-de-entrada maior do que a fraca realimentação de
+ * pressão de uma câmara muito complacente (o AD, em particular — EDPVR
+ * quase achatada perto do basal) consegue conter na margem de volume
+ * disponível. `guardFlow` aplica um piso físico direto no FLUXO (não na
+ * derivada já somada) — crucial para preservar a conservação de volume por
+ * construção: o mesmo valor "guardado" entra com sinais opostos nas duas
+ * derivadas de estado que esse fluxo afeta (ver nota de topologia no topo
+ * do arquivo), então guardar o fluxo em vez da derivada nunca cria nem
+ * destrói volume, só redistribui no tempo quando o fluxo é permitido.
+ * `flow>0` drena `vSource`; `flow<0` inverte de sentido e drena `vDest`.
+ */
+function guardFlow(flow: mL_per_s, vSource: mL, vDest: mL): mL_per_s {
+  const v = flow >= 0 ? vSource : vDest;
+  const guard = v > 0 ? v / (v + VOLUME_FLOOR_EPS_ML) : 0;
+  return flow * guard;
+}
+
 export function pSystemicVenous(vSv: number, p: SimParams): mmHg {
   return (vSv - unstressedEffective(p.svUnstressedBase, p.venousTone)) / p.Csv;
 }
@@ -253,27 +288,32 @@ export function instantaneousQuantities(
   const pPa = pPulmonaryArterial(state[IDX_V_PA], p);
   const pPv = pPulmonaryVenous(state[IDX_V_PV], p);
 
+  const vAo = state[IDX_V_AO];
+  const vSv = state[IDX_V_SV];
+  const vPa = state[IDX_V_PA];
+  const vPv = state[IDX_V_PV];
+
   // Fluxos inteiramente intratorácicos: os dois lados estão no mesmo
   // referencial (transmural), Pth cancela — usa as pressões transmurais
-  // diretamente (pVe/pVd/pAe/pAd, não as versões "medidas").
-  const qMitral = valveFlow(pAe, pVe, p.mitralRForward, p.mitralRRegurg);
-  const qTricuspid = valveFlow(pAd, pVd, p.tricuspidRForward, p.tricuspidRRegurg);
-  const qPulmonic = valveFlow(pVd, pPa, p.pulmonicRForward, p.pulmonicRRegurg);
-  const qPulmPeripheral = (pPa - pPv) / p.RpPulm;
-  const qPulmVenous = (pPv - pAe) / p.Rpv;
+  // diretamente (pVe/pVd/pAe/pAd, não as versões "medidas"). Todos os 8
+  // fluxos passam por `guardFlow` — ver nota ali (piso físico em V=0).
+  const qMitral = guardFlow(valveFlow(pAe, pVe, p.mitralRForward, p.mitralRRegurg), vAe, vVe);
+  const qTricuspid = guardFlow(valveFlow(pAd, pVd, p.tricuspidRForward, p.tricuspidRRegurg), vAd, vVd);
+  const qPulmonic = guardFlow(valveFlow(pVd, pPa, p.pulmonicRForward, p.pulmonicRRegurg), vVd, vPa);
+  const qPulmPeripheral = guardFlow((pPa - pPv) / p.RpPulm, vPa, vPv);
+  const qPulmVenous = guardFlow((pPv - pAe) / p.Rpv, vPv, vAe);
 
   // Fluxos que cruzam a fronteira torácica: o lado intratorácico usa a
   // pressão "medida" (+Pth) para ficar na mesma referência atmosférica do
   // lado extratorácico (Ao, Sv) — é assim que ↑Pth reduz o retorno venoso
   // e a ejeção efetiva mesmo com o solver integrando em termos transmurais.
-  const qAo = valveFlow(
-    pVeMeasured,
-    pAo,
-    p.aorticRForward + p.Zc,
-    p.aorticRRegurg + p.Zc,
+  const qAo = guardFlow(
+    valveFlow(pVeMeasured, pAo, p.aorticRForward + p.Zc, p.aorticRRegurg + p.Zc),
+    vVe,
+    vAo,
   );
-  const qSystemic = (pAo - pSv) / p.Rp;
-  const qVenousReturn = (pSv - pAdMeasured) / p.Rv;
+  const qSystemic = guardFlow((pAo - pSv) / p.Rp, vAo, vSv);
+  const qVenousReturn = guardFlow((pSv - pAdMeasured) / p.Rv, vSv, vAd);
 
   return {
     t,

@@ -6,7 +6,7 @@ import { PvLoopPanel } from "./ui/PvLoopPanel.tsx";
 import { TracesPanel } from "./ui/TracesPanel.tsx";
 import { useRenderLoop } from "./ui/useRenderLoop.ts";
 import { useSimWorker } from "./ui/useSimWorker.ts";
-import { presetFinalParams, type Preset } from "./core/presets.ts";
+import { presetParams, type Preset } from "./core/presets.ts";
 import type { SimParams } from "./core/params.ts";
 
 export default function App() {
@@ -27,7 +27,7 @@ export default function App() {
   });
   function handlePresetSelect(preset: Preset) {
     loadPreset(preset);
-    setControlsSeed((s) => ({ gen: s.gen + 1, params: presetFinalParams(preset) }));
+    setControlsSeed((s) => ({ gen: s.gen + 1, params: presetParams(preset) }));
   }
 
   return (

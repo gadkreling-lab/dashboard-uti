@@ -25,52 +25,10 @@ export interface InstabilityInfo {
   detail: string;
 }
 
-/** Atraso antes de iniciar a segunda etapa de um preset de duas etapas — ver `Preset.settleThenParams`. */
-const PRESET_SETTLE_DELAY_MS = 20000;
-/**
- * A segunda etapa em si é aplicada em rampa (não como um salto instantâneo
- * único) — mesmo já a partir de um estado assentado, um salto grande e
- * instantâneo em vários parâmetros simultâneos (ou um bolus grande de uma
- * vez) pode empurrar o AD (cuja EDPVR é extremamente complacente perto do
- * basal — mesma observação da investigação de Guyton na Fase 3, ver
- * LIMITATIONS.md) momentaneamente abaixo de zero, sem que o RK4 de passo
- * fixo "veja" a descontinuidade chegando. Uma rampa curta reproduz o
- * caminho comprovadamente estável de um usuário arrastando um slider aos
- * poucos, em vez de defini-lo de uma vez.
- */
-const PRESET_RAMP_STEPS = 10;
-const PRESET_RAMP_STEP_MS = 400; // ~4s de rampa total
-
-/**
- * Interpola os campos numéricos de `to` entre os valores correspondentes
- * de `from` e o alvo, na fração `frac` (0..1); campos não-numéricos (ex.:
- * `pthMode`, uma string) só são incluídos no passo final. Genérico para
- * poder ser reusado por qualquer subconjunto de `SimParams`.
- */
-function rampNumericParams<T extends Record<string, unknown>>(
-  from: T,
-  to: Partial<T>,
-  frac: number,
-  isFinalStep: boolean,
-): Partial<T> {
-  const out: Partial<T> = {};
-  for (const key of Object.keys(to) as (keyof T)[]) {
-    const toValue = to[key];
-    const fromValue = from[key];
-    if (typeof toValue === "number" && typeof fromValue === "number") {
-      out[key] = (fromValue + (toValue - fromValue) * frac) as T[keyof T];
-    } else if (isFinalStep) {
-      out[key] = toValue as T[keyof T];
-    }
-  }
-  return out;
-}
-
 export function useSimWorker() {
   const workerRef = useRef<Worker | null>(null);
   const ringRef = useRef<RingBuffer>(new RingBuffer(DEFAULT_RING_CAPACITY));
   const paramsRef = useRef<SimParams>(defaultParams());
-  const settleTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [metrics, setMetrics] = useState<ThrottledMetrics | null>(null);
   const [instability, setInstability] = useState<InstabilityInfo | null>(null);
   const [ready, setReady] = useState(false);
@@ -121,10 +79,6 @@ export function useSimWorker() {
     return () => {
       worker.terminate();
       workerRef.current = null;
-      if (settleTimeoutRef.current !== null) {
-        clearTimeout(settleTimeoutRef.current);
-        settleTimeoutRef.current = null;
-      }
     };
   }, []);
 
@@ -153,19 +107,13 @@ export function useSimWorker() {
    * default), reinicia a simulação a partir do estado inicial padrão, e só
    * então aplica o bolus do preset (se houver) — ordem importa, o bolus
    * injeta volume no estado *pós-reset*, não no estado anterior ao preset.
-   *
-   * Presets de duas etapas (`settleThenParams`/`settleThenBolusMl`) agendam
-   * a segunda etapa ~20s depois (tempo de assentamento), aplicada ao vivo
-   * em rampa curta via `setParams`/`bolus` (não via reset) — ver nota em
-   * `PRESET_RAMP_STEPS`/`Preset.settleThenParams`. Qualquer agendamento
-   * pendente de um preset anterior é cancelado antes de agendar o novo.
+   * Aplicado de uma vez (não em rampa) — `guardFlow` (`circulation.ts`,
+   * MODEL.md 6/D10) protege o solver contra qualquer perturbação
+   * instantânea drenar um compartimento abaixo de zero, então não há mais
+   * necessidade de assentar/aplicar em etapas (ver nota histórica em
+   * `presets.ts`).
    */
   function loadPreset(preset: Preset) {
-    if (settleTimeoutRef.current !== null) {
-      clearTimeout(settleTimeoutRef.current);
-      settleTimeoutRef.current = null;
-    }
-
     const full = presetParams(preset);
     Object.assign(paramsRef.current, full);
     send({ type: "setParams", payload: full });
@@ -174,42 +122,6 @@ export function useSimWorker() {
     send({ type: "reset" });
     if (preset.bolusMl) {
       send({ type: "bolus", volumeMl: preset.bolusMl });
-    }
-
-    if (preset.settleThenParams || preset.settleThenBolusMl) {
-      settleTimeoutRef.current = setTimeout(() => {
-        const fromParams = { ...paramsRef.current };
-        const bolusPerStep = preset.settleThenBolusMl
-          ? preset.settleThenBolusMl / PRESET_RAMP_STEPS
-          : 0;
-
-        let step = 0;
-        function rampTick() {
-          step++;
-          const frac = step / PRESET_RAMP_STEPS;
-          if (preset.settleThenParams) {
-            const payload = rampNumericParams(
-              fromParams,
-              preset.settleThenParams,
-              frac,
-              step === PRESET_RAMP_STEPS,
-            );
-            if (Object.keys(payload).length > 0) {
-              Object.assign(paramsRef.current, payload);
-              send({ type: "setParams", payload });
-            }
-          }
-          if (bolusPerStep) {
-            send({ type: "bolus", volumeMl: bolusPerStep });
-          }
-          if (step < PRESET_RAMP_STEPS) {
-            settleTimeoutRef.current = setTimeout(rampTick, PRESET_RAMP_STEP_MS);
-          } else {
-            settleTimeoutRef.current = null;
-          }
-        }
-        rampTick();
-      }, PRESET_SETTLE_DELAY_MS);
     }
   }
 

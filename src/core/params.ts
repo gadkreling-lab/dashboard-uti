@@ -526,18 +526,20 @@ export const V0p: ParamSpec<mL> = spec(
 );
 /**
  * Volume de fluido no saco pericárdico (slider de tamponamento) — não é
- * sangue circulante, só comprime o coração. Faixa reduzida para 0–500 mL
- * (em vez de um teto maior): acima disso o RK4 diverge mesmo com `λp`
- * recalibrado (ver nota de calibração de `P0p`/`λp` acima) — 500 mL já é
- * um derrame pericárdico volumoso o bastante para demonstrar tamponamento
- * qualitativamente.
+ * sangue circulante, só comprime o coração. Faixa 0–500 mL: até a Fase 4
+ * era um limite numérico (acima disso o RK4 divergia mesmo com `λp`
+ * recalibrado) — corrigido na raiz por `guardFlow` (`circulation.ts`,
+ * MODEL.md 6/D10; testado estável até 1000 mL). A faixa do slider
+ * permanece 0–500 mL por ser já um derrame pericárdico clinicamente
+ * extremo, suficiente para demonstrar tamponamento qualitativamente — não
+ * por limite numérico.
  */
 export const pericardialEffusionMl: ParamSpec<mL> = spec(
   0,
   0,
   500,
   "mL",
-  "MODEL.md 4.3 — 0 = sem efusão; valores altos simulam tamponamento pericárdico (faixa seguro até 500 mL, ver nota de calibração acima)",
+  "MODEL.md 4.3 — 0 = sem efusão; valores altos simulam tamponamento pericárdico (faixa do slider limitada por realismo clínico, não por estabilidade numérica desde guardFlow — ver nota de calibração acima)",
 );
 
 export type PthMode = "spontaneous" | "peep";

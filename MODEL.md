@@ -912,10 +912,13 @@ em `valves.ts` (ver `LIMITATIONS.md`).
 
 `pericardialEffusionMl` (slider de tamponamento) soma-se ao volume cardíaco
 total como volume "extra" comprimindo o coração — não participa da dinâmica
-de fluxo do circuito (não é sangue circulante). Faixa reduzida para 0–500 mL
-(o RK4 diverge acima disso mesmo com `λp` recalibrado — ver nota de
-calibração em `params.ts`), suficiente para demonstrar tamponamento
-qualitativamente (`closedLoopFase3.test.ts`).
+de fluxo do circuito (não é sangue circulante). Faixa do slider 0–500 mL —
+até a Fase 4 era limite numérico (o RK4 divergia acima disso mesmo com
+`λp` recalibrado), corrigido na raiz por `guardFlow` (Seção 6/decisão D10;
+testado estável até 1000 mL, ver nota de calibração em `params.ts`) — a
+faixa do slider permanece 0–500 mL por já ser um derrame clinicamente
+extremo, suficiente para demonstrar tamponamento qualitativamente
+(`closedLoopFase3.test.ts`).
 
 ### 4.4 Pressão intratorácica e pressão transmural vs. medida
 
@@ -964,18 +967,17 @@ amplitude·(1−cos(2π·f_resp·t))/2`), sempre ≤ baseline, mais negativo na
 inspiração. `pthAmplitude` default = 0 (inerte) para preservar o regime
 calibrado nas Fases 1/2 quando o usuário não mexe no controle de ventilação.
 
-**Nota de calibração — fragilidade sob PEEP (investigação empírica):**
-aplicar PEEP a partir de um estado *recém-criado* (volumes iniciais, não
-convergidos) produz um transiente inicial grande o bastante para derrubar o
-RK4 nos primeiros ~0,2 s, independente da magnitude do PEEP (mesmo 3 mmHg
-falha) — o retorno venoso reverte abruptamente antes de o AD acumular volume
-suficiente para absorver o choque. A partir de um estado **já em regime
-estável**, PEEP até 10 mmHg é estável (testado; usado em
-`closedLoopFase3.test.ts`); PEEP=15 mmHg desestabiliza mesmo assim — ver
-`LIMITATIONS.md`. Confirmado também na UI real (Playwright): aplicar
-PEEP=15 direto de um estado recém-carregado da página dispara o banner de
-instabilidade; PEEP=10 a partir do mesmo estado, com alguns segundos de
-espera antes de ligar, fica estável.
+**Nota de calibração — fragilidade sob PEEP, investigada na Fase 3 e
+corrigida na raiz na Fase 4:** aplicar PEEP a partir de um estado
+*recém-criado* (volumes iniciais, não convergidos) costumava produzir um
+transiente inicial grande o bastante para derrubar o RK4 nos primeiros
+~0,2 s, independente da magnitude do PEEP (mesmo 3 mmHg falhava) — o
+retorno venoso revertia abruptamente antes de o AD acumular volume
+suficiente para absorver o choque; a partir de um estado já em regime
+estável, PEEP=15 mmHg também desestabilizava. **Corrigido por `guardFlow`**
+(Seção 6/decisão D10, Fase 4) — testado estável mesmo no pior caso (PEEP=15
+a partir de um estado recém-criado, ver teste de regressão em
+`closedLoopFase3.test.ts`).
 
 **Nota de implementação — segunda curva no loop P-V (fechando a pendência
 registrada ao fim da Fase 3):** o worker publica `Pth` como um 6º canal por
@@ -1243,18 +1245,17 @@ numéricas de MVO2** passa a ser corretamente o artigo de 1981.
   aguda vs. crônica" desdobrado em 2 presets selecionáveis (17), mais o
   diurético/diálise aprovado como emenda (18). Cada preset é um conjunto
   completo de overrides sobre `defaultParams()` (não deltas incrementais),
-  reaplicando o cenário inteiro de forma reprodutível. **Nota de
+  reaplicado de uma vez (não em rampa) diretamente no reset, e reaplicando
+  o cenário inteiro de forma reprodutível. **Nota histórica de
   engenharia:** 3 presets (choque séptico, diurético/diálise, PEEP alto)
-  não podem aplicar sua perturbação completa instantaneamente a partir do
-  reset — isso empurra momentaneamente o AD abaixo de zero (mesma
-  fragilidade de EDPVR ultra-complacente perto do basal documentada na
-  investigação de Guyton da Fase 3, ver Seção 3.5/`LIMITATIONS.md`), mesmo
-  já a partir de um estado assentado. Solução: esses 3 presets assentam
-  ~20s no basal e então aplicam a mudança/bolus em **rampa curta** (10
-  passos ao longo de ~4s, `useSimWorker.ts`), reproduzindo o caminho já
-  comprovadamente estável de um usuário arrastando um slider aos poucos —
-  não um salto único. Validado em `presets.test.ts` (todos os 18 presets,
-  estabilidade de 30 batimentos em cada etapa).
+  inicialmente não podiam aplicar sua perturbação completa
+  instantaneamente a partir do reset — empurrava momentaneamente o AD
+  abaixo de zero, mesmo já a partir de um estado assentado — e precisaram
+  de uma aplicação em duas etapas (assentar, depois aplicar em rampa
+  curta). Essa fragilidade foi corrigida na **causa raiz** por `guardFlow`
+  (decisão D10 abaixo) — os 3 presets voltaram a aplicar de uma vez, como
+  os demais 15. Validado em `presets.test.ts` (todos os 18 presets,
+  estabilidade de 30 batimentos).
 - **Reta de Ea no loop P-V** — `canvasPvLoop.ts`, segmento clássico de
   Sunagawa de `(EDV,0)` a `(ESV,Pes)`, só no painel do VE. **Bug real
   encontrado e corrigido durante a verificação visual desta fase:**
@@ -1367,7 +1368,7 @@ ajuste atual, não corrigido às cegas (ver `LIMITATIONS.md`).
 
 ---
 
-## 8. Resumo das decisões de modelagem com trade-off explícito (D1–D9)
+## 8. Resumo das decisões de modelagem com trade-off explícito (D1–D10)
 
 - **D1 — fator de conversão para dyn·s·cm⁻⁵ (revisado após feedback):** minha
   correção original estava incompleta — não é "1333, não 80", são **os dois, para
@@ -1432,6 +1433,41 @@ ajuste atual, não corrigido às cegas (ver `LIMITATIONS.md`).
   decidir onde a janela de regressão começa, então usa o pico de pressão
   sistólica como proxy — inclui um pedaço da ejeção tardia, imprecisão
   aceita pela restrição de ser O(1) por passo.
+- **D10 — `guardFlow`: piso físico por fluxo em V=0, correção de causa raiz
+  para a família inteira de fragilidades de "compartimento drenado abaixo
+  de zero" (Fase 4, `circulation.ts`):** substitui a mitigação por rampa
+  descrita na Seção 6 para os 3 presets (choque séptico, diurético/diálise,
+  PEEP alto) e explica retroativamente por que a investigação da Fase 3
+  (pericárdio + tônus venoso/PEEP) só conseguiu *mitigar*, nunca eliminar,
+  a instabilidade análoga documentada lá.
+  - **Diagnóstico:** a hipótese inicial foi erro de discretização do RK4
+    perto de uma descontinuidade (mudança de parâmetro/bolus instantânea) —
+    **testada e refutada**: sub-passos até 50× mais finos reproduziam o
+    *mesmo* overshoot exato (até a 3ª casa decimal), provando que a própria
+    solução exata da EDO se comporta assim sob um degrau grande o
+    bastante, não é artefato numérico. A causa real: um fluxo dirigido só
+    por gradiente de pressão não tem, por si só, nenhum piso físico em
+    V=0 — só a fraca realimentação de pressão de uma câmara muito
+    complacente (o AD, em particular) se opõe a isso, e pode não ser
+    rápida o bastante.
+  - **Correção:** `guardFlow` multiplica cada um dos 8 fluxos do circuito
+    por um fator suave (`V/(V+ε)`, `ε=0,1 mL`) baseado no volume do
+    compartimento que aquele fluxo está efetivamente drenando (fonte
+    depende do sentido do fluxo) — inerte em qualquer volume fisiológico
+    normal (>>0,1 mL), ativo só perto de V=0. Aplicado ao **fluxo**, não à
+    derivada de estado já somada — essencial para preservar a conservação
+    de volume por construção (o mesmo valor guardado entra com sinais
+    opostos nas duas derivadas de estado que aquele fluxo afeta).
+  - **Validado (regressão em `closedLoopFase3.test.ts`/`presets.test.ts`):**
+    `venousTone=1,0` + efusão pericárdica de 1000 mL simultaneamente, e
+    PEEP=15 mmHg a partir de um estado recém-criado — ambos piores que
+    qualquer coisa testada estável antes — agora são estáveis. Os 18
+    presets aplicam de uma vez, sem rampa.
+  - **O que `guardFlow` não corrige (mecanismo diferente):** a válvula
+    mitral/pulmonar com `R_forward→0` extremo continua instável — ali a
+    condutância explode para `+∞` e produz `NaN` direto, não um fluxo
+    finito drenando um compartimento além de V=0 (ver
+    `LIMITATIONS.md`, "Fragilidade numérica conhecida").
 
 ---
 

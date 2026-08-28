@@ -66,9 +66,12 @@ queda de SV sob tamponamento, e queda de SV com divergência
 transmural/medida sob PEEP, e (Fase 4) SW/PE contra casos analíticos
 (formas sintéticas + quadratura de Simpson independente), as 3 assinaturas
 qualitativas de lesão valvar exigidas em PROMPT.md 7 (insuficiência mitral/
-aórtica, estenose aórtica), estabilidade dos 18 presets clínicos, e
-convergência do acumulador de métricas em tempo real (SW/PVA/MVO2/Ea)
-contra o cálculo offline.
+aórtica, estenose aórtica), estabilidade dos 18 presets clínicos (aplicados
+de uma vez, sem rampa — ver `guardFlow`/MODEL.md 6/D10), convergência do
+acumulador de métricas em tempo real (SW/PVA/MVO2/Ea) contra o cálculo
+offline, e regressão da correção de causa raiz de `guardFlow` (PEEP=15 a
+partir de um estado recém-criado, tamponamento extremo + tônus venoso
+máximo simultâneos).
 
 ## Estrutura do projeto
 
