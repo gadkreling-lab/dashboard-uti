@@ -48,6 +48,7 @@ describe("CycleMetricsTracker", () => {
         q.pVeMeasured,
         q.pAd,
         q.pAdMeasured,
+        params,
       );
     }
 
@@ -59,5 +60,12 @@ describe("CycleMetricsTracker", () => {
     expect(rel(tracker.last!.ef, offline.ef)).toBeLessThan(0.02);
     expect(rel(tracker.last!.pas, offline.pas)).toBeLessThan(0.02);
     expect(rel(tracker.last!.pad, offline.pad)).toBeLessThan(0.02);
+    // PVA/MVO2/Ea (Fase 4) — o acumulador streaming (shoelace incremental +
+    // fechamento contra a 1ª amostra do ciclo) deve convergir para a mesma
+    // área que o cálculo offline (shoelace sobre o array completo).
+    expect(rel(tracker.last!.sw, offline.sw)).toBeLessThan(0.05);
+    expect(rel(tracker.last!.pva, offline.pva)).toBeLessThan(0.05);
+    expect(rel(tracker.last!.mvo2, offline.mvo2)).toBeLessThan(0.05);
+    expect(rel(tracker.last!.ea, offline.ea)).toBeLessThan(0.05);
   }, 20000);
 });

@@ -62,6 +62,14 @@ export const METRICS_FIELDS = [
   "edpVeMeasured",
   "raMeanTransmural",
   "raMeanMeasured",
+  "sw",
+  "pe",
+  "pva",
+  "mvo2",
+  "efficiency",
+  "ea",
+  "eaOverEes",
+  "tau",
 ] as const;
 export type MetricsField = (typeof METRICS_FIELDS)[number];
 export const METRICS_COUNT = METRICS_FIELDS.length;

@@ -573,6 +573,31 @@ export const peepLevel: ParamSpec<mmHg> = spec(
 );
 
 // ---------------------------------------------------------------------------
+// MVO2 — MODEL.md Seção 6. Constantes caninas (Khalafbeigui/Suga/Sagawa
+// 1979, Suga/Hayashi/Shirahata 1981, mesmos 13 corações replicados nos dois
+// artigos) — rotuladas na UI como "canino, não normalizado por BSA humana".
+// Forma primária: MVO2 = a·PVA + b (2 parâmetros, com suporte de regressão
+// direto). A decomposição de 3 termos do PROMPT.md fica como possível flag
+// pedagógica futura, não implementada agora (ver MODEL.md 6, "tensão real
+// na literatura").
+// ---------------------------------------------------------------------------
+
+export const mvo2A: ParamSpec<number> = spec(
+  1.53e-5,
+  1.3e-5,
+  2.0e-5,
+  "mL O2/(mmHg·mL)",
+  "MODEL.md 6 — valor replicado em Khalafbeigui/Suga/Sagawa 1979 e Suga/Hayashi/Shirahata 1981 (mesmos 13 corações), preferido sobre 1,64×10⁻⁵ (subconjunto menor de 10 corações, só no artigo de 1981)",
+);
+export const mvo2B: ParamSpec<number> = spec(
+  0.017,
+  0.01,
+  0.025,
+  "mL O2/batimento",
+  "MODEL.md 6 — média dos dois interceptos replicados (0,015 e 0,019), sem correlação estabelecida com Ees em nenhuma das duas fontes",
+);
+
+// ---------------------------------------------------------------------------
 // Integração numérica (MODEL.md Seção 5)
 // ---------------------------------------------------------------------------
 
@@ -667,6 +692,8 @@ export function defaultParams() {
     pthAmplitude: pthAmplitude.default,
     respRate: respRate.default,
     peepLevel: peepLevel.default,
+    mvo2A: mvo2A.default,
+    mvo2B: mvo2B.default,
   };
 }
 

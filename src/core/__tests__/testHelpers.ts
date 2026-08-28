@@ -54,5 +54,5 @@ export function steadyBeatMetrics(
   const sim = settledSimulation(overrides, settleBeats, volOverrides);
   const beatDur = 60 / sim.params.heartRate;
   const samples = recordBeat(sim, beatDur);
-  return computeBeatMetrics(samples, sim.params.heartRate);
+  return computeBeatMetrics(samples, sim.params.heartRate, sim.params);
 }

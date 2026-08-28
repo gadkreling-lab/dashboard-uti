@@ -9,17 +9,21 @@ original deste arquivo.
 > **Disclaimer.** Ferramenta educacional. Não validada para decisão clínica
 > em pacientes individuais.
 
-## Escopo ainda não implementado (fases futuras, não são "erros" da Fase 1/2/3)
+## Escopo ainda não implementado (fases futuras, não são "erros" da Fase 1/2/3/4)
 
-- **Lesões valvares (estenose, insuficiência), inertância aórtica (`L`)** —
-  Fase 4 (estrutura do diodo-resistor já suporta `R_regurg` finito e
-  `R_forward` alto; a UI e os presets que os exercitam ainda não existem).
+- **Inertância aórtica (`L`)** — MODEL.md 2.2 documenta a formulação, mas
+  não está implementada em nenhuma fase (a via de saída aórtica continua
+  puramente diodo-resistiva). Lesões valvares (estenose, insuficiência) já
+  **estão** implementadas e expostas na UI desde a Fase 4 (sliders
+  logarítmicos de `R_forward`/`R_regurg` por valva, `ControlsPanel.tsx`) —
+  o que falta é só a inertância, não a lesão em si.
 - **Curva de Klotz / estimativa single-beat de EDPVR** — não implementada;
   os coeficientes de regressão exatos ainda não foram confirmados contra a
   fonte primária (MODEL.md Seção 1.3). A EDPVR paramétrica (`P0`, `λ`,
   `V0d`) é a única representação usada pelo solver em todas as fases.
-- **PVA, MVO2, eficiência mecânica completos, presets clínicos, exportação
-  PNG/CSV** — Fase 4/5.
+- **Exportação PNG/CSV** — Fase 5. (PVA, MVO2, eficiência mecânica e os 18
+  presets clínicos já estão implementados desde a Fase 4 — ver MODEL.md
+  Seção 6 "Status de implementação" e `ARCHITECTURE.md` "Fase 4".)
 - **Diagrama de Guyton — cruzamento em X das curvas e painel de UI.**
   Investigado a fundo (ver MODEL.md 3.5, nota "atualizado após investigação
   na Fase 3"): a construção clássica exige varrer a PVC (pressão do átrio
@@ -94,6 +98,26 @@ original deste arquivo.
   1979; Suga/Hayashi/Shirahata 1981) e são rotuladas na UI como
   "calibração didática, não quantitativa" — o valor absoluto de MVO2 em mL
   O2/min não deve ser lido como medida de um paciente real.
+- **PE (energia potencial do PVA) não é 100% conversível em trabalho, nem
+  em condições ideais.** Suga 1979 (Am J Physiol 236:H494-H497) mostra que
+  no máximo ~70% (68±5%) da energia potencial geométrica do triângulo
+  ESPVR-EDPVR vira trabalho externo — o resto fica preso em
+  elasticidade em série/viscoelasticidade da parede. `PVA = SW + PE`
+  continua correta como definição geométrica de área (é isso que o
+  simulador calcula), mas "PE" não deve ser lido como "energia contrátil
+  100% disponível/desperdiçada" — é uma ressalva física sobre a
+  interpretação, não um erro de cálculo.
+- **τ (Weiss) usa assíntota de pressão zero, uma simplificação sobre o
+  método clássico** (que ajusta um terceiro parâmetro `P∞` não-nulo por
+  regressão não-linear) — MODEL.md 6/D9. Além disso, a versão em tempo real
+  (usada pelo painel de métricas ao vivo) e a versão offline (usada nos
+  testes de validação) usam **janelas de regressão diferentes**: a offline
+  isola o relaxamento isovolumétrico estrito (do volume mínimo até a
+  abertura da mitral); a streaming, por não poder "olhar para trás" para
+  achar o volume mínimo antes de decidir onde a janela começa, ancora no
+  pico de pressão sistólica — incluindo um pedaço da ejeção tardia. Os dois
+  valores de τ mostrados (se algum dia exibidos lado a lado) podem
+  divergir por essa razão de engenharia, não por erro numérico.
 - **Volume circulante do circuito de 8 compartimentos (Fase 2) não é a
   volemia anatômica completa.** Total = 3600 mL (soma dos 8 compartimentos
   no estado inicial, conservado por construção — ver `MODEL.md` 7.2, nota
@@ -171,6 +195,29 @@ decisões D7/D8):
   (possivelmente com passo de integração adaptativo perto de restrição
   pericárdica alta, em vez de só reduzir `λp` globalmente) fica como
   trabalho futuro caso essa faixa precise ser ampliada.
+
+**Fase 4 — mudança de parâmetros/bolus grande e instantânea desestabiliza o
+AD, mesmo a partir de estado assentado (mitigada via rampa, não
+eliminada):** ao implementar os presets clínicos, 3 deles (choque séptico,
+diurético/diálise, PEEP alto) produziam `negativeVolume` no AD (por margens
+minúsculas, centésimos de mL) alguns passos depois de aplicar sua mudança
+completa de uma só vez — mesmo já a partir de um estado periódico assentado
+(não só a partir de um reset a frio). Mesma família de fragilidade do AD já
+descrita acima para o pericárdio (EDPVR extremamente complacente perto do
+range basal — a mesma observação da investigação de Guyton, ver MODEL.md
+3.5): qualquer degrau instantâneo grande o bastante, em vários parâmetros
+simultâneos ou num bolus grande, pode empurrar o AD momentaneamente abaixo
+de zero porque o RK4 de passo fixo não "vê" a descontinuidade chegando.
+**Mitigação:** esses 3 presets aplicam sua segunda etapa em rampa curta (10
+passos ao longo de ~4s, `useSimWorker.ts`) em vez de um salto único —
+resolveu para os 18 presets testados (`presets.test.ts`), mas não é uma
+correção estrutural do solver: um usuário programaticamente forçando um
+salto grande de parâmetros de uma vez (fora do caminho dos presets/sliders
+da UI, que sempre variam gradualmente) ainda pode reproduzir o mesmo
+sintoma. Não investigado a fundo se um passo de integração adaptativo ou
+uma reformulação da EDPVR do AD eliminaria a causa raiz — fica como
+observação para trabalho futuro, análoga à nota já registrada acima para o
+pericárdio.
 
 ## Fora de escopo em qualquer fase deste projeto (limitações estruturais do formalismo de parâmetros concentrados)
 

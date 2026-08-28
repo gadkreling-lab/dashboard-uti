@@ -221,7 +221,7 @@ export function sweepCardiacFunctionCurve(
     // deriva uma última vez para essa janela de medida.
     sim.initialTotalVolume = totalVolume(sim.state);
     const samples = recordBeat(sim, beatDur);
-    const m = computeBeatMetrics(samples, params.heartRate);
+    const m = computeBeatMetrics(samples, params.heartRate, params);
     return { pvc: m.raMeanTransmural, flow: (m.co * 1000) / 60 }; // L/min → mL/s
   });
 }

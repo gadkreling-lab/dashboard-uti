@@ -6,14 +6,17 @@
  * Fase 3: acrescenta o loop com pressão "medida" (transmural + Pth) —
  * coincide com o transmural quando Pth=0 (default), só diverge visualmente
  * quando o usuário liga ventilação espontânea/PEEP (MODEL.md 4.4).
+ * Fase 4: acrescenta a reta de Ea (só desenhada/legendada no painel do VE
+ * — é onde o acoplamento V-A é definido nesta implementação).
  */
 
 interface PvLoopPanelProps {
   canvasRef: React.RefObject<HTMLCanvasElement | null>;
   title: string;
+  showEa?: boolean;
 }
 
-export function PvLoopPanel({ canvasRef, title }: PvLoopPanelProps) {
+export function PvLoopPanel({ canvasRef, title, showEa = false }: PvLoopPanelProps) {
   return (
     <section className="panel">
       <h2>{title}</h2>
@@ -23,6 +26,9 @@ export function PvLoopPanel({ canvasRef, title }: PvLoopPanelProps) {
         <span className="legend-item"><span className="swatch measured" /> Loop P-V (medida)</span>
         <span className="legend-item"><span className="swatch espvr" /> ESPVR</span>
         <span className="legend-item"><span className="swatch edpvr" /> EDPVR</span>
+        {showEa && (
+          <span className="legend-item"><span className="swatch ea" /> Ea</span>
+        )}
       </div>
     </section>
   );

@@ -10,28 +10,33 @@ captura.
 > **Disclaimer.** Ferramenta educacional. Não validada para decisão
 > clínica em pacientes individuais.
 
-## Status: Fase 3
+## Status: Fase 4
 
 Circuito fechado completo (Fase 2: VE, VD, AE, AD, 4 válvulas, Windkessel
 sistêmico + pulmonar, compartimentos venosos com volume estressado/
-não-estressado, MSFP, curvas de Guyton) **+ interdependência ventricular
-via septo, pericárdio (com efusão/tamponamento) e pressão intratorácica
-com separação transmural/medida (Fase 3)**, ver `src/core/interdependence.ts`.
-Dois painéis de loop P-V (VE e VD, cada um com a curva transmural e a
-curva de pressão *medida* — transmural + Pth — sobrepostas), traçados de
-`P_VE(t)`/`P_ao(t)`, painel de métricas com a leitura transmural-vs-medida
-sempre em par, e sliders de contratilidade (`Ees` VE/VD), EDPVR (`P0`,
-`λ`), pós-carga sistêmica (`Rp`, `Ca`) e pulmonar (`RpPulm`), frequência
-cardíaca, tônus venoso, atraso AV, rigidez septal, efusão pericárdica e
-modo de ventilação (espontânea/PEEP). Tudo em Canvas 2D, atualizado em
-tempo real a partir de um Web Worker.
+não-estressado, MSFP, curvas de Guyton) + interdependência ventricular via
+septo, pericárdio (com efusão/tamponamento) e pressão intratorácica com
+separação transmural/medida (Fase 3), ver `src/core/interdependence.ts`,
+**+ lesões valvares expostas na UI, 18 presets clínicos e painel de
+métricas completo com PVA/MVO2/eficiência/Ea/Ea-Ees/τ (Fase 4)**, ver
+`src/core/presets.ts`/`src/core/metrics.ts`. Dois painéis de loop P-V (VE
+e VD, cada um com a curva transmural e a curva de pressão *medida* —
+transmural + Pth — sobrepostas, mais a reta de Ea no painel do VE),
+traçados de `P_VE(t)`/`P_ao(t)`, painel de métricas com a leitura
+transmural-vs-medida sempre em par, seletor de presets clínicos com nota
+explicativa, e sliders de contratilidade (`Ees` VE/VD), EDPVR (`P0`, `λ`),
+pós-carga sistêmica (`Rp`, `Ca`) e pulmonar (`RpPulm`), frequência
+cardíaca, tônus venoso, atraso AV, rigidez septal, efusão pericárdica,
+modo de ventilação (espontânea/PEEP) e resistências de válvula (lesões —
+estenose/insuficiência, escala logarítmica, 4 valvas). Tudo em Canvas 2D,
+atualizado em tempo real a partir de um Web Worker.
 
 O que **não** está ainda (ver `ARCHITECTURE.md` Seção 7 para o escopo
-completo e `LIMITATIONS.md` para as implicações fisiológicas): lesões
-valvares, presets clínicos, PVA/MVO2, exportação — e, do diagrama de
-Guyton (Fase 2): o cruzamento em X das curvas de retorno venoso/função
-cardíaca e o painel visual — investigado a fundo na Fase 3 (ver
-LIMITATIONS.md), mas ainda sem solução; a curva de função cardíaca
+completo e `LIMITATIONS.md` para as implicações fisiológicas): inertância
+aórtica (`L`), curva de Klotz, exportação PNG/CSV (Fase 5) — e, do
+diagrama de Guyton (Fase 2): o cruzamento em X das curvas de retorno
+venoso/função cardíaca e o painel visual — investigado a fundo na Fase 3
+(ver LIMITATIONS.md), mas ainda sem solução; a curva de função cardíaca
 isolada, por outro lado, já está validada como fiel à malha fechada
 (`guytonConsistency.test.ts`).
 
@@ -56,9 +61,14 @@ acoplamento V-A (Sunagawa et al. 1983), regime estável dentro das faixas
 normais de referência, instrumentação de desempenho do solver, (Fase 2)
 igualdade de SV/DC entre VE e VD no circuito fechado e resposta da MSFP a
 volume estressado/FC, consistência da curva de função cardíaca varrida
-contra a malha fechada, e (Fase 3) equalização das pressões diastólicas +
+contra a malha fechada, (Fase 3) equalização das pressões diastólicas +
 queda de SV sob tamponamento, e queda de SV com divergência
-transmural/medida sob PEEP.
+transmural/medida sob PEEP, e (Fase 4) SW/PE contra casos analíticos
+(formas sintéticas + quadratura de Simpson independente), as 3 assinaturas
+qualitativas de lesão valvar exigidas em PROMPT.md 7 (insuficiência mitral/
+aórtica, estenose aórtica), estabilidade dos 18 presets clínicos, e
+convergência do acumulador de métricas em tempo real (SW/PVA/MVO2/Ea)
+contra o cálculo offline.
 
 ## Estrutura do projeto
 

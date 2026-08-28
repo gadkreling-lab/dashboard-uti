@@ -112,6 +112,7 @@ function recordSample(): void {
     q.pVeMeasured,
     q.pAd,
     q.pAdMeasured,
+    sim.params,
   );
 }
 
@@ -148,6 +149,14 @@ function flush(): void {
     m?.edpVeMeasured ?? Number.NaN,
     m?.raMeanTransmural ?? Number.NaN,
     m?.raMeanMeasured ?? Number.NaN,
+    m?.sw ?? Number.NaN,
+    m?.pe ?? Number.NaN,
+    m?.pva ?? Number.NaN,
+    m?.mvo2 ?? Number.NaN,
+    m?.efficiency ?? Number.NaN,
+    m?.ea ?? Number.NaN,
+    m?.eaOverEes ?? Number.NaN,
+    m?.tau ?? Number.NaN,
   ];
   for (let i = 0; i < METRICS_COUNT; i++) {
     view[HEADER_SIZE + i] = metricsValues[i];

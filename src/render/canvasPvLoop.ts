@@ -3,7 +3,8 @@
  * último ciclo sobrepostos (ARCHITECTURE.md Seção 7). Sem D3/SVG por ponto
  * — só operações de path do Canvas 2D, chamado a cada frame de
  * `requestAnimationFrame`. Fase 2: generalizado para desenhar tanto o loop
- * do VE quanto o do VD (mesma função, seletor de câmara).
+ * do VE quanto o do VD (mesma função, seletor de câmara). Fase 4: acrescenta
+ * a reta de Ea (elastância arterial efetiva, só no painel do VE).
  */
 
 import { ped, pes } from "../core/chambers.ts";
@@ -130,12 +131,24 @@ export function computeAutoViewBox(
       : { vMin: 0, vMax: 200, pMin: 0, pMax: 160 };
   }
 
-  // garante que a ESPVR e a EDPVR fiquem visíveis na janela
+  // Garante que a ESPVR/EDPVR fiquem visíveis perto de onde de fato
+  // encontram a alça — ESPVR perto do ESV (canto sistólico do loop, o
+  // menor volume) e EDPVR perto do EDV (canto diastólico, o maior
+  // volume). Usar o EXTREMO OPOSTO (ESPVR em vMax=EDV, por exemplo) foi um
+  // bug real encontrado na verificação visual da Fase 4: Pes(EDV) é uma
+  // extrapolação bem além da faixa fisiologicamente relevante da ESPVR
+  // (a câmara nunca fica tão rígida naquele volume — ela está ejetando
+  // durante toda essa faixa), então incluir esse valor no cálculo de
+  // `pMax` inflava a escala vertical em 2-3× e espremia a alça real (e a
+  // própria ESPVR relevante) num punhado de pixels perto da base do
+  // canvas. A porção extrapolada da ESPVR (perto de vMax) e da EDPVR
+  // (perto de vMin) ainda é desenhada — só sai naturalmente do topo do
+  // canvas via clipping do Canvas 2D, sem afetar a escala.
   const cp = chamberParams(params, chamber);
-  const pesAtVMax = pes(vMax, cp.ees, cp.v0, params.espvrNonlinearAlpha);
-  const pedAtVMin = ped(vMin, cp.p0, cp.lambda, cp.v0d);
-  pMax = Math.max(pMax, pesAtVMax);
-  pMin = Math.min(pMin, pedAtVMin, 0);
+  const pesAtVMin = pes(vMin, cp.ees, cp.v0, params.espvrNonlinearAlpha);
+  const pedAtVMax = ped(vMax, cp.p0, cp.lambda, cp.v0d);
+  pMax = Math.max(pMax, pesAtVMin, pedAtVMax);
+  pMin = Math.min(pMin, 0);
   vMin = Math.min(vMin, cp.v0);
 
   const vPad = (vMax - vMin) * 0.12 || 10;
@@ -146,6 +159,39 @@ export function computeAutoViewBox(
     pMin: Math.max(0, pMin - pPad),
     pMax: pMax + pPad,
   };
+}
+
+interface EaLinePoints {
+  edv: number;
+  esv: number;
+  pesTrue: number; // pressão do VE no instante de volume mínimo do ciclo
+}
+
+/**
+ * Extrai EDV/ESV/Pes-verdadeiro do ciclo fechado atual, para desenhar a
+ * reta de elastância arterial efetiva (Ea, MODEL.md Seção 6/PROMPT.md
+ * Seção 6): segmento clássico de Sunagawa, de `(EDV, 0)` até `(ESV,
+ * Pes)` — Ea é o módulo da inclinação desse segmento. Só faz sentido para
+ * o VE (é onde o acoplamento V-A é definido nesta implementação — ver
+ * `metrics.ts`/`effectiveArterialElastance`).
+ */
+function computeEaLinePoints(
+  ring: RingBuffer,
+  cycleRange: { tStart: number; tEnd: number },
+  lookbackSamples: number,
+): EaLinePoints | null {
+  let edv = -Infinity;
+  let esv = Infinity;
+  let pesTrue = 0;
+  ring.forEachInTimeRange(cycleRange.tStart, cycleRange.tEnd, lookbackSamples, (s) => {
+    if (s.vVe > edv) edv = s.vVe;
+    if (s.vVe < esv) {
+      esv = s.vVe;
+      pesTrue = s.pVe;
+    }
+  });
+  if (!Number.isFinite(edv) || !Number.isFinite(esv)) return null;
+  return { edv, esv, pesTrue };
 }
 
 function toCanvasX(v: number, vb: ViewBox, width: number): number {
@@ -259,6 +305,21 @@ export function drawPvLoop(
     });
     ctx.closePath();
     ctx.stroke();
+  }
+
+  // reta de Ea (elastância arterial efetiva) — só para o VE (MODEL.md 6)
+  if (chamber === "VE" && cycleRange) {
+    const eaPoints = computeEaLinePoints(ring, cycleRange, lookback);
+    if (eaPoints && eaPoints.edv > eaPoints.esv) {
+      ctx.strokeStyle = "#3d5a80";
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([2, 3]);
+      ctx.beginPath();
+      ctx.moveTo(toCanvasX(eaPoints.edv, vb, width), toCanvasY(0, vb, height));
+      ctx.lineTo(toCanvasX(eaPoints.esv, vb, width), toCanvasY(eaPoints.pesTrue, vb, height));
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
   }
 
   // ponto atual

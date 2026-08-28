@@ -58,8 +58,12 @@ body {
 .app-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(420px, 1fr)) 320px;
-  grid-template-rows: auto auto;
+  grid-template-rows: auto auto auto;
   gap: 16px;
+}
+
+.presets-panel {
+  grid-column: 1 / -1;
 }
 
 .panel {
@@ -129,6 +133,15 @@ body {
 .swatch.edpvr {
   background: #81b29a;
 }
+.swatch.ea {
+  background: repeating-linear-gradient(
+    90deg,
+    #3d5a80 0px,
+    #3d5a80 2px,
+    transparent 2px,
+    transparent 5px
+  );
+}
 
 fieldset {
   border: none;
@@ -151,6 +164,13 @@ legend {
 .slider-row {
   display: block;
   margin: 10px 0;
+}
+
+.fieldset-note {
+  font-size: 12px;
+  color: var(--text-dim);
+  margin: 4px 0 10px;
+  line-height: 1.4;
 }
 
 .slider-label {

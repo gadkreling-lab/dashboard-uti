@@ -54,12 +54,12 @@ describe("bolus de volume (pré-carga, Frank-Starling)", () => {
   it("↑EDV e ↑SV após bolus no reservatório venoso", () => {
     const sim = settledSimulation();
     const beatDur = 60 / sim.params.heartRate;
-    const before = computeBeatMetrics(recordBeat(sim, beatDur), sim.params.heartRate);
+    const before = computeBeatMetrics(recordBeat(sim, beatDur), sim.params.heartRate, sim.params);
 
     injectVolume(sim, 150);
     // re-assenta por mais alguns batimentos após o bolus
     for (let i = 0; i < 15; i++) recordBeat(sim, beatDur);
-    const after = computeBeatMetrics(recordBeat(sim, beatDur), sim.params.heartRate);
+    const after = computeBeatMetrics(recordBeat(sim, beatDur), sim.params.heartRate, sim.params);
 
     expect(after.edv).toBeGreaterThan(before.edv);
     expect(after.sv).toBeGreaterThan(before.sv);
@@ -72,12 +72,14 @@ describe("bolus de volume (pré-carga, Frank-Starling)", () => {
       const before = computeBeatMetrics(
         recordBeat(sim, beatDur),
         sim.params.heartRate,
+        sim.params,
       );
       injectVolume(sim, 150);
       for (let i = 0; i < 15; i++) recordBeat(sim, beatDur);
       const after = computeBeatMetrics(
         recordBeat(sim, beatDur),
         sim.params.heartRate,
+        sim.params,
       );
       return after.sv - before.sv;
     }

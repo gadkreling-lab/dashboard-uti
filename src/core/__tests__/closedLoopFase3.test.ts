@@ -69,7 +69,7 @@ describe("pressão intratorácica — PEEP", () => {
         `Instável ao aplicar PEEP=${peepLevel}: ${report.reason} — ${report.detail}`,
       );
     }
-    return computeBeatMetrics(recordBeat(sim, beatDur), sim.params.heartRate);
+    return computeBeatMetrics(recordBeat(sim, beatDur), sim.params.heartRate, sim.params);
   }
 
   const baseline = steadyBeatMetrics();

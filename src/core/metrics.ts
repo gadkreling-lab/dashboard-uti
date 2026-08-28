@@ -1,16 +1,27 @@
 /**
- * Métricas derivadas — Fase 2 (circuito fechado completo, ambos os lados).
- * Ver MODEL.md Seção 6. PVA/MVO2/Ea completos ficam para fases seguintes
- * (painel de métricas completo é escopo da Fase 4 — ARCHITECTURE.md Seção 7),
- * mas `effectiveArterialElastance` já é exposta aqui porque é necessária
- * para o teste de validação analítica (Sunagawa et al. 1983, MODEL.md 4.1).
+ * Métricas derivadas — Fase 2 (circuito fechado, ambos os lados) + Fase 4
+ * (PVA/MVO2/eficiência/Ea/Ea-Ees/τ, MODEL.md Seção 6).
+ *
+ * SW (trabalho sistólico) é a área do polígono da alça P-V do VE, via
+ * fórmula do shoelace — válida sobre qualquer curva fechada, com qualquer
+ * ponto de partida ao longo do ciclo (a soma do shoelace já "fecha" o
+ * polígono ligando a última amostra à primeira). Isso é o que torna seguro
+ * usar tanto `recordBeat` com `beatDuration` = 1 período exato (a amostra
+ * final coincide com a inicial em regime periódico estável, sem precisar
+ * alinhar à fronteira de ciclo) quanto o acumulador streaming O(1) do
+ * `CycleMetricsTracker` usado pelo worker em tempo real (que fecha o
+ * polígono explicitamente contra a primeira amostra do ciclo corrente).
+ *
+ * PE (energia potencial no fim da sístole) é a integral analítica fechada
+ * de Pes(V)−Ped(V) entre V0 (intercepto da ESPVR) e ESV, usando as mesmas
+ * Pes/Ped de `chambers.ts` — ver `potentialEnergy` abaixo.
  */
 
 import type { Simulation } from "./simulation.ts";
 import { stepSimulation } from "./simulation.ts";
 import { instantaneousQuantities } from "./circulation.ts";
 import { IDX_V_VD, IDX_V_VE } from "./state.ts";
-import type { mL, mmHg, s } from "./units.ts";
+import type { mL, mmHg, mmHg_per_mL, per_mL, s } from "./units.ts";
 
 export interface BeatSamples {
   t: Float64Array;
@@ -99,6 +110,15 @@ export interface BeatMetrics {
   edpVeMeasured: mmHg; // idem, + Pth — o que um cateter zerado à atmosfera leria
   raMeanTransmural: mmHg; // pressão média do AD (aproximação de "PVC") — transmural
   raMeanMeasured: mmHg; // idem, + Pth
+  // PVA/MVO2/Ea/τ (Fase 4, MODEL.md Seção 6) — todas do VE.
+  sw: number; // mmHg·mL — trabalho sistólico (área da alça P-V, shoelace)
+  pe: number; // mmHg·mL — energia potencial armazenada no fim da sístole
+  pva: number; // mmHg·mL — SW + PE
+  mvo2: number; // mL O2/batimento — regressão a·PVA+b (constantes caninas, ver params.ts)
+  efficiency: number; // SW/PVA, adimensional
+  ea: number; // mmHg/mL — elastância arterial efetiva, Pes verdadeiro/SV
+  eaOverEes: number; // razão de acoplamento ventrículo-arterial
+  tau: s; // constante de relaxamento isovolumétrico (Weiss, assíntota-zero simplificada)
 }
 
 function maxOf(arr: Float64Array): number {
@@ -127,10 +147,148 @@ function argmaxOf(arr: Float64Array): number {
   }
   return idx;
 }
+function argminOf(arr: Float64Array): number {
+  let m = Infinity;
+  let idx = 0;
+  for (let i = 0; i < arr.length; i++) {
+    if (arr[i] < m) {
+      m = arr[i];
+      idx = i;
+    }
+  }
+  return idx;
+}
+
+/**
+ * Área do polígono da alça P-V pela fórmula do shoelace (mmHg·mL) — ver
+ * nota no topo do arquivo. Exportada (além de usada internamente por
+ * `computeBeatMetrics`) para validação direta contra casos sintéticos
+ * simples em teste — ver `pvaValidation.test.ts`.
+ */
+export function shoelaceArea(v: Float64Array, p: Float64Array): number {
+  let area = 0;
+  const n = v.length;
+  for (let i = 0; i < n; i++) {
+    const j = (i + 1) % n;
+    area += v[i] * p[j] - v[j] * p[i];
+  }
+  return Math.abs(area) / 2;
+}
+
+/** Subconjunto de SimParams necessário para PE/PVA/MVO2 (câmara VE apenas — MODEL.md 6). */
+export interface PvaParams {
+  Ees_VE: mmHg_per_mL;
+  V0_VE: mL;
+  espvrNonlinearAlpha: number;
+  P0_VE: mmHg;
+  lambda_VE: per_mL;
+  V0d_VE: mL;
+  mvo2A: number;
+  mvo2B: number;
+}
+
+/**
+ * Energia potencial (PE) armazenada no fim da sístole — área entre a ESPVR
+ * e a EDPVR do VE, de V0 (intercepto da ESPVR) até ESV, integrada
+ * analiticamente das mesmas Pes/Ped de `chambers.ts` (MODEL.md 6):
+ *
+ *   ∫[V0,ESV] Pes(V) dV = Ees/2·(ESV−V0)² + alpha/3·(ESV−V0)³
+ *   ∫[V0,ESV] Ped(V) dV = P0/λ·[exp(λ(ESV−V0d)) − exp(λ(V0−V0d))] − P0·(ESV−V0)
+ *   PE = ∫Pes − ∫Ped
+ *
+ * Clampada em 0 se ESV < V0: fisiologicamente a câmara não deveria esvaziar
+ * abaixo do intercepto da ESPVR em regime estável, mas sob pré-carga muito
+ * baixa/transitórios isso pode ocorrer numericamente — PE negativo não tem
+ * sentido físico (seria "energia potencial armazenada negativa").
+ */
+export function potentialEnergy(esv: mL, p: PvaParams): number {
+  const v0 = p.V0_VE;
+  const upper = Math.max(esv, v0);
+  const dv = upper - v0;
+  const intPes = (p.Ees_VE / 2) * dv * dv + (p.espvrNonlinearAlpha / 3) * dv * dv * dv;
+  const intPed =
+    (p.P0_VE / p.lambda_VE) *
+      (Math.exp(p.lambda_VE * (upper - p.V0d_VE)) - Math.exp(p.lambda_VE * (v0 - p.V0d_VE))) -
+    p.P0_VE * (upper - v0);
+  return Math.max(0, intPes - intPed);
+}
+
+/** Converte os acumuladores de uma regressão linear ln(P) vs t em τ = −1/inclinação (ou NaN se mal-condicionada). */
+function weissRegressionToTau(
+  sumT: number,
+  sumLnP: number,
+  sumTT: number,
+  sumTLnP: number,
+  count: number,
+): number {
+  if (count < 2) return Number.NaN;
+  const meanT = sumT / count;
+  const meanLnP = sumLnP / count;
+  const den = sumTT - count * meanT * meanT;
+  if (den === 0) return Number.NaN;
+  const slope = (sumTLnP - count * meanT * meanLnP) / den;
+  if (slope >= 0) return Number.NaN; // não decrescente — τ indefinido
+  return -1 / slope;
+}
+
+/** Tolerância de volume (mL) para detectar "o volume voltou a subir" — fim da janela de relaxamento. */
+const WEISS_VOL_EPS_ML = 0.5;
+
+/**
+ * Constante de tempo de relaxamento isovolumétrico (τ, método de Weiss),
+ * simplificação log-linear assumindo assíntota de pressão zero — o método
+ * clássico ajusta um terceiro parâmetro de assíntota não-nula (MODEL.md 6
+ * documenta essa simplificação). Janela: do índice de volume mínimo do VE
+ * (fim da sístole) até a primeira amostra em que o volume volta a subir mais
+ * que `WEISS_VOL_EPS_ML` acima do mínimo (abertura da valva mitral) —
+ * regressão linear de ln(P_VE) vs t nessa janela.
+ *
+ * Versão offline (usa o traçado completo de `recordBeat`/`BeatSamples`) —
+ * mais fiel que a versão streaming do `CycleMetricsTracker` (que, por não
+ * poder "olhar para trás", usa o pico de pressão sistólica como início da
+ * janela em vez do volume mínimo, incluindo parte da ejeção tardia; ver
+ * `updateCycleMetricsTracker` abaixo).
+ */
+export function tauWeiss(samples: BeatSamples): number {
+  const n = samples.t.length;
+  if (n < 3) return Number.NaN;
+  const esvIdx = argminOf(samples.vVe);
+  const esv = samples.vVe[esvIdx];
+
+  let endOffset = -1;
+  for (let k = 1; k < n; k++) {
+    const idx = (esvIdx + k) % n;
+    if (samples.vVe[idx] > esv + WEISS_VOL_EPS_ML) {
+      endOffset = k;
+      break;
+    }
+  }
+  if (endOffset < 2) return Number.NaN;
+
+  let sumT = 0;
+  let sumLnP = 0;
+  let sumTT = 0;
+  let sumTLnP = 0;
+  let count = 0;
+  for (let k = 0; k < endOffset; k++) {
+    const idx = (esvIdx + k) % n;
+    const p = samples.pVe[idx];
+    if (p <= 0) continue; // ln indefinido — pula amostras não-positivas
+    const t = samples.t[idx];
+    const lnP = Math.log(p);
+    sumT += t;
+    sumLnP += lnP;
+    sumTT += t * t;
+    sumTLnP += t * lnP;
+    count++;
+  }
+  return weissRegressionToTau(sumT, sumLnP, sumTT, sumTLnP, count);
+}
 
 export function computeBeatMetrics(
   samples: BeatSamples,
   heartRate: number,
+  pvaParams: PvaParams,
 ): BeatMetrics {
   const edv = maxOf(samples.vVe);
   const esv = minOf(samples.vVe);
@@ -169,6 +327,18 @@ export function computeBeatMetrics(
   const raMeanTransmural = meanOf(samples.pAd);
   const raMeanMeasured = meanOf(samples.pAdMeasured);
 
+  // PVA/MVO2/Ea/τ (Fase 4, MODEL.md 6) — ver notas em `potentialEnergy`/`tauWeiss`.
+  const sw = shoelaceArea(samples.vVe, samples.pVe);
+  const pe = potentialEnergy(esv, pvaParams);
+  const pva = sw + pe;
+  const mvo2 = pvaParams.mvo2A * pva + pvaParams.mvo2B;
+  const efficiency = pva > 0 ? sw / pva : Number.NaN;
+  const esIdx = argminOf(samples.vVe);
+  const pesTrue = samples.pVe[esIdx];
+  const ea = effectiveArterialElastance(pesTrue, sv);
+  const eaOverEes = pvaParams.Ees_VE > 0 ? ea / pvaParams.Ees_VE : Number.NaN;
+  const tau = tauWeiss(samples);
+
   return {
     edv,
     esv,
@@ -194,6 +364,14 @@ export function computeBeatMetrics(
     edpVeMeasured,
     raMeanTransmural,
     raMeanMeasured,
+    sw,
+    pe,
+    pva,
+    mvo2,
+    efficiency,
+    ea,
+    eaOverEes,
+    tau,
   };
 }
 
@@ -236,6 +414,31 @@ export interface CycleMetricsTracker {
   sumPAd: number;
   sumPAdMeasured: number;
   countPAd: number;
+  // PVA/MVO2/Ea/τ (Fase 4) — acumuladores O(1) streaming.
+  // Shoelace: soma incremental sobre pares de amostras consecutivas do
+  // ciclo corrente + fechamento contra a primeira amostra do ciclo na hora
+  // de fechar o batimento (ver nota no topo do arquivo).
+  hasCycleFirst: boolean;
+  firstVVeCycle: number;
+  firstPVeCycle: number;
+  prevVVeCycle: number;
+  prevPVeCycle: number;
+  shoelaceSum: number;
+  // "es" = valor de pVe no instante em que vVe atinge seu mínimo do ciclo
+  // corrente (fim da sístole) — para Ea (Pes verdadeiro, não a PAS-proxy).
+  esPVe: number;
+  // Janela de regressão do τ de Weiss (simplificação streaming: começa no
+  // pico de pVe do ciclo — detectável em tempo real — em vez do volume
+  // mínimo, o que inclui parte da ejeção tardia além do relaxamento
+  // isovolumétrico estrito; ver nota em `tauWeiss`/MODEL.md 6).
+  maxPVeCycle: number;
+  relaxActive: boolean;
+  relaxSumT: number;
+  relaxSumLnP: number;
+  relaxSumTT: number;
+  relaxSumTLnP: number;
+  relaxCount: number;
+  tau: number;
   last: BeatMetrics | null;
 }
 
@@ -267,6 +470,21 @@ export function createCycleMetricsTracker(): CycleMetricsTracker {
     sumPAd: 0,
     sumPAdMeasured: 0,
     countPAd: 0,
+    hasCycleFirst: false,
+    firstVVeCycle: Number.NaN,
+    firstPVeCycle: Number.NaN,
+    prevVVeCycle: Number.NaN,
+    prevPVeCycle: Number.NaN,
+    shoelaceSum: 0,
+    esPVe: Number.NaN,
+    maxPVeCycle: -Infinity,
+    relaxActive: false,
+    relaxSumT: 0,
+    relaxSumLnP: 0,
+    relaxSumTT: 0,
+    relaxSumTLnP: 0,
+    relaxCount: 0,
+    tau: Number.NaN,
     last: null,
   };
 }
@@ -293,6 +511,7 @@ export function updateCycleMetricsTracker(
   pVeMeasured: mmHg,
   pAd: mmHg,
   pAdMeasured: mmHg,
+  pvaParams: PvaParams,
 ): void {
   const cycleIndex = Math.floor(t / period);
   if (tr.cycleIndex === -1) {
@@ -305,6 +524,20 @@ export function updateCycleMetricsTracker(
     const edvVd = tr.maxVVd;
     const esvVd = tr.minVVd;
     const svVd = edvVd - esvVd;
+
+    // Fecha o polígono do shoelace ligando a última amostra do ciclo à
+    // primeira (ver nota no topo do arquivo) e deriva PVA/MVO2/eficiência/Ea.
+    const closingSum = tr.hasCycleFirst
+      ? tr.shoelaceSum + tr.prevVVeCycle * tr.firstPVeCycle - tr.firstVVeCycle * tr.prevPVeCycle
+      : Number.NaN;
+    const sw = Math.abs(closingSum) / 2;
+    const pe = potentialEnergy(esv, pvaParams);
+    const pva = sw + pe;
+    const mvo2 = pvaParams.mvo2A * pva + pvaParams.mvo2B;
+    const efficiency = pva > 0 ? sw / pva : Number.NaN;
+    const ea = effectiveArterialElastance(tr.esPVe, sv);
+    const eaOverEes = pvaParams.Ees_VE > 0 ? ea / pvaParams.Ees_VE : Number.NaN;
+
     tr.last = {
       edv,
       esv,
@@ -330,6 +563,14 @@ export function updateCycleMetricsTracker(
       edpVeMeasured: tr.edpVeMeasured,
       raMeanTransmural: tr.countPAd > 0 ? tr.sumPAd / tr.countPAd : Number.NaN,
       raMeanMeasured: tr.countPAd > 0 ? tr.sumPAdMeasured / tr.countPAd : Number.NaN,
+      sw,
+      pe,
+      pva,
+      mvo2,
+      efficiency,
+      ea,
+      eaOverEes,
+      tau: tr.tau,
     };
     tr.cycleIndex = cycleIndex;
     tr.maxVVe = -Infinity;
@@ -355,6 +596,17 @@ export function updateCycleMetricsTracker(
     tr.sumPAd = 0;
     tr.sumPAdMeasured = 0;
     tr.countPAd = 0;
+    tr.hasCycleFirst = false;
+    tr.shoelaceSum = 0;
+    tr.esPVe = Number.NaN;
+    tr.maxPVeCycle = -Infinity;
+    tr.relaxActive = false;
+    tr.relaxSumT = 0;
+    tr.relaxSumLnP = 0;
+    tr.relaxSumTT = 0;
+    tr.relaxSumTLnP = 0;
+    tr.relaxCount = 0;
+    tr.tau = Number.NaN;
   }
 
   if (vVe > tr.maxVVe) {
@@ -362,7 +614,10 @@ export function updateCycleMetricsTracker(
     tr.edpVeTransmural = pVe;
     tr.edpVeMeasured = pVeMeasured;
   }
-  if (vVe < tr.minVVe) tr.minVVe = vVe;
+  if (vVe < tr.minVVe) {
+    tr.minVVe = vVe;
+    tr.esPVe = pVe;
+  }
   if (pAo > tr.maxPAo) tr.maxPAo = pAo;
   if (pAo < tr.minPAo) tr.minPAo = pAo;
   tr.sumPAo += pAo;
@@ -382,6 +637,50 @@ export function updateCycleMetricsTracker(
   tr.sumPAdMeasured += pAdMeasured;
   tr.countPAd += 1;
 
+  // Shoelace incremental (SW) — ver nota no topo do arquivo.
+  if (!tr.hasCycleFirst) {
+    tr.firstVVeCycle = vVe;
+    tr.firstPVeCycle = pVe;
+    tr.prevVVeCycle = vVe;
+    tr.prevPVeCycle = pVe;
+    tr.shoelaceSum = 0;
+    tr.hasCycleFirst = true;
+  } else {
+    tr.shoelaceSum += tr.prevVVeCycle * pVe - vVe * tr.prevPVeCycle;
+    tr.prevVVeCycle = vVe;
+    tr.prevPVeCycle = pVe;
+  }
+
+  // Janela de regressão do τ de Weiss streaming (ver nota em `tauWeiss`).
+  if (pVe > tr.maxPVeCycle) {
+    tr.maxPVeCycle = pVe;
+    tr.relaxSumT = 0;
+    tr.relaxSumLnP = 0;
+    tr.relaxSumTT = 0;
+    tr.relaxSumTLnP = 0;
+    tr.relaxCount = 0;
+    tr.relaxActive = true;
+  }
+  if (tr.relaxActive) {
+    if (vVe > tr.minVVe + WEISS_VOL_EPS_ML) {
+      tr.relaxActive = false;
+      tr.tau = weissRegressionToTau(
+        tr.relaxSumT,
+        tr.relaxSumLnP,
+        tr.relaxSumTT,
+        tr.relaxSumTLnP,
+        tr.relaxCount,
+      );
+    } else if (pVe > 0) {
+      const lnP = Math.log(pVe);
+      tr.relaxSumT += t;
+      tr.relaxSumLnP += lnP;
+      tr.relaxSumTT += t * t;
+      tr.relaxSumTLnP += t * lnP;
+      tr.relaxCount++;
+    }
+  }
+
   if (tr.prevPVe !== null && tr.prevT !== null) {
     const dt = t - tr.prevT;
     if (dt > 0) {
@@ -396,11 +695,13 @@ export function updateCycleMetricsTracker(
 
 /**
  * Elastância arterial efetiva, definição operacional Ea = Pes/SV (MODEL.md
- * 4.1). `pes` aqui é aproximada pela pressão aórtica no fim da ejeção —
- * para a Fase 1, usamos PAS (pico de `P_ao`) como aproximação de `Pes`,
- * consistente com a simplificação `ESP ≈ 0,9×PAS`/`Pes` documentada em
- * Chantler 2008 e Kelly 1992 (uma aproximação adicional sobre a já
- * documentada, mas suficiente para o teste de validação analítica).
+ * 4.1). Dois usos no código: (1) o teste de validação analítica (Sunagawa
+ * et al. 1983) chama esta função diretamente com PAS (pico de `P_ao`) como
+ * aproximação de `Pes`, consistente com a simplificação `ESP ≈ 0,9×PAS`
+ * documentada em Chantler 2008 e Kelly 1992; (2) `computeBeatMetrics`/
+ * `updateCycleMetricsTracker` (Fase 4) chamam com o `Pes` *verdadeiro* — a
+ * pressão do VE no instante de volume mínimo do ciclo — mais fiel que a
+ * PAS-proxy para o painel de métricas em tempo real.
  */
 export function effectiveArterialElastance(pes: mmHg, sv: mL): number {
   return pes / sv;

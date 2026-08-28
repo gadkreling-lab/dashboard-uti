@@ -28,9 +28,9 @@ mesmo implementando só um subconjunto) e o escopo concreto da Fase 1.
     metrics.ts                # SV, EF, DC, dP/dt, τ, PVA, MVO2, Ea, Ea/Ees...
     integrator.ts             # RK4 passo fixo + detecção de instabilidade
     state.ts                  # tipo do vetor de estado + montagem/decomposição
-    presets.ts                # presets clínicos como deltas de params (Fase 4) —
-                                # inclui diurético/diálise (BH negativo), emenda
-                                # aprovada após a Fase 1, ver MODEL.md
+    presets.ts                # presets clínicos como overrides completos de params
+                                # (Fase 4, entregue) — inclui diurético/diálise
+                                # (BH negativo), emenda aprovada após a Fase 1
     devices.ts                 # suporte circulatório mecânico: BIA, Impella, ECMO VA
                                 # como fonte/dreno de fluxo com curva P-Q própria
                                 # (Fase 6 — confirmada, não mais opcional, ver MODEL.md)
@@ -328,6 +328,78 @@ faixa normal de PVC. `sweepCardiacFunctionCurve` sozinha ficou validada
 como fiel à malha fechada (`guytonConsistency.test.ts`, <1% de erro no DC e
 na PVC medida), mas o cruzamento em X e o painel visual continuam sem
 solução.
+
+### Fase 4 (entregue) — lesões valvares, presets, PVA/MVO2, reta de Ea
+
+**Modelo físico ativo (além de tudo da Fase 3):** nenhum mecanismo novo —
+lesões valvares já existiam como parâmetros desde a Fase 1/2
+(`aorticRForward`/`aorticRRegurg`/etc. em `params.ts`), só não estavam
+expostos na UI. `presets.ts` (novo) define 18 presets clínicos como
+overrides completos de `defaultParams()` (não deltas incrementais).
+
+**Núcleo — `metrics.ts` estendido:**
+- `shoelaceArea` (SW), `potentialEnergy` (PE, integral analítica fechada de
+  Pes−Ped entre V0 e ESV), `tauWeiss` (τ, regressão log-linear
+  assíntota-zero) — todas com contrapartes O(1) streaming em
+  `CycleMetricsTracker`/`updateCycleMetricsTracker` para o worker em tempo
+  real (acumulador incremental do shoelace fechando contra a 1ª amostra do
+  ciclo; janela do τ ancorada no pico de pressão sistólica, não no volume
+  mínimo, por não poder "olhar para trás" — ver MODEL.md 6/D9 para o porquê
+  completo dessa diferença offline vs. streaming).
+- `computeBeatMetrics`/`updateCycleMetricsTracker` passam a receber
+  `PvaParams` (subconjunto de `SimParams`) para calcular MVO2/PVA — mudança
+  de assinatura propagada a todos os call sites (`guyton.ts`, testes).
+
+**Worker/protocolo:** `METRICS_FIELDS` ganha 8 campos novos (`sw`, `pe`,
+`pva`, `mvo2`, `efficiency`, `ea`, `eaOverEes`, `tau`) — nenhum canal novo
+de amostra por passo foi necessário (essas métricas são por-ciclo, não
+por-amostra).
+
+**UI:**
+- `MetricsPanel.tsx`: seção "Trabalho/energia (VE) — PVA/MVO2".
+- `ControlsPanel.tsx`: fieldset "Válvulas (lesões)", 8 sliders (`R_forward`/
+  `R_regurg` × aórtica/mitral/tricúspide/pulmonar). Ranges cobrem 3-4 ordens
+  de grandeza (ex. `aorticRRegurg` 0,05–1000) — `Slider.tsx` ganhou um modo
+  `logScale` (escala log10 internamente, `min`/`max` continuam lineares)
+  porque um slider linear deixaria a faixa "normal" espremida num punhado
+  de pixels.
+- `PresetSelector.tsx` (novo): seletor de cenário + nota explicativa
+  sempre visível. `useSimWorker.ts#loadPreset`: substitui todos os
+  parâmetros, reseta, aplica bolus se houver. `ControlsPanel` é remontado
+  (via `key`) a cada preset com `initialParams` semeando os sliders pelo
+  cenário aplicado — sem isso os sliders mentiriam sobre o estado real após
+  um preset.
+- `canvasPvLoop.ts`: reta de Ea (segmento de Sunagawa, só painel do VE).
+  **Bug real de escala corrigido durante a verificação visual desta fase**
+  em `computeAutoViewBox` — ver MODEL.md 6 para o detalhe (avaliava a
+  ESPVR no extremo errado do volume, inflando a escala vertical 2-3× e
+  espremendo a alça real).
+
+**Fragilidade numérica descoberta e mitigada nesta fase:** 3 presets
+(choque séptico, diurético/diálise, PEEP alto) desestabilizavam
+(`negativeVolume` no AD, por margem de centésimos de mL) ao aplicar sua
+mudança completa de uma vez, mesmo a partir de um estado já assentado —
+mesma família de fragilidade do AD (EDPVR ultra-complacente perto do
+basal) já documentada na investigação de Guyton da Fase 3. Mitigado
+aplicando a mudança em **rampa curta** (10 passos, ~4s) em vez de um salto
+instantâneo — replica o caminho comprovadamente estável de um usuário
+arrastando um slider aos poucos (`useSimWorker.ts`, ver MODEL.md 6).
+
+**Testes da Fase 4:**
+- `pvaValidation.test.ts`: SW contra formas sintéticas (retângulo,
+  triângulo — área em forma fechada); PE contra quadratura numérica
+  independente (Simpson), com e sem ESPVR não-linear.
+- `valveLesions.test.ts`: as 3 assinaturas qualitativas exigidas em
+  PROMPT.md 7 — IM severa encolhe a janela isovolumétrica de contração;
+  IAo severa encolhe a de relaxamento e aumenta o EDV (sobrecarga de
+  volume); EAo severa produz gradiente VE-aorta médio bem maior que o
+  baseline durante a ejeção (o baseline não é ~0 — ver nota no teste sobre
+  a contribuição de `Zc`).
+- `presets.test.ts`: os 18 presets assentam de forma estável (30
+  batimentos); os 3 de duas etapas também exercitam a rampa da segunda
+  etapa.
+- `cycleMetricsTracker.test.ts` estendido: SW/PVA/MVO2/Ea do acumulador
+  streaming convergem para o cálculo offline (<5%).
 
 ## 8. Riscos e mitigação (desempenho no MacBook Air i5 dual-core)
 

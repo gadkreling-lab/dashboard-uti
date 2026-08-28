@@ -3,13 +3,15 @@
  * λ_VE), Rp, Ca, FC. Fase 2 acrescenta: contratilidade do VD, pós-carga
  * pulmonar (RpPulm), tônus venoso (venoconstrição) e atraso AV. Fase 3
  * acrescenta: rigidez septal (interdependência), efusão pericárdica
- * (tamponamento) e pressão intratorácica (ventilação espontânea/PEEP). Os
- * demais grupos de controle do prompt original (lesões valvares) entram na
- * Fase 4.
+ * (tamponamento) e pressão intratorácica (ventilação espontânea/PEEP).
+ * Fase 4 acrescenta: resistências de válvula (lesões — estenose/
+ * insuficiência, MODEL.md 2.1/7.3) e o seletor de presets clínicos.
  */
 
 import { useState } from "react";
 import {
+  aorticRForward,
+  aorticRRegurg,
   avDelay,
   Ca,
   Ees_spt,
@@ -17,14 +19,20 @@ import {
   Ees_VE,
   heartRate,
   lambda_VE,
+  mitralRForward,
+  mitralRRegurg,
   P0_VE,
   peepLevel,
   pericardialEffusionMl,
+  pulmonicRForward,
+  pulmonicRRegurg,
   type PthMode,
   pthModeDefault,
   Rp,
   RpPulm,
   type SimParams,
+  tricuspidRForward,
+  tricuspidRRegurg,
   venousTone,
 } from "../../core/params.ts";
 import { Slider } from "./Slider.tsx";
@@ -32,23 +40,44 @@ import { Slider } from "./Slider.tsx";
 interface ControlsPanelProps {
   onChange: (partial: Partial<SimParams>) => void;
   onBolus: (mlAmount: number) => void;
+  /**
+   * Snapshot dos parâmetros ativos no momento em que este painel é
+   * montado — usado só para semear o `useState` de cada slider (não é
+   * atualizado em tempo real; sliders continuam sendo a fonte de verdade
+   * local após a montagem). Necessário para que os presets clínicos
+   * (Fase 4, `core/presets.ts`) reflitam corretamente nos sliders: o
+   * seletor de presets remonta este painel (via `key`) sempre que um
+   * preset é aplicado, e passa os parâmetros recém-aplicados aqui — sem
+   * isso os sliders ficariam "mentindo" (mostrando o default antigo)
+   * depois de um preset mudar os parâmetros por baixo.
+   */
+  initialParams?: Partial<SimParams>;
 }
 
-export function ControlsPanel({ onChange, onBolus }: ControlsPanelProps) {
-  const [ees, setEes] = useState(Ees_VE.default);
-  const [p0, setP0] = useState(P0_VE.default);
-  const [lambda, setLambda] = useState(lambda_VE.default);
-  const [rp, setRp] = useState(Rp.default);
-  const [ca, setCa] = useState(Ca.default);
-  const [hr, setHr] = useState(heartRate.default);
-  const [eesVd, setEesVd] = useState(Ees_VD.default);
-  const [rpPulm, setRpPulm] = useState(RpPulm.default);
-  const [tone, setTone] = useState(venousTone.default);
-  const [avd, setAvd] = useState(avDelay.default);
-  const [eesSpt, setEesSpt] = useState(Ees_spt.default);
-  const [effusion, setEffusion] = useState(pericardialEffusionMl.default);
-  const [pthMode, setPthMode] = useState<PthMode>(pthModeDefault);
-  const [peep, setPeep] = useState(peepLevel.default);
+export function ControlsPanel({ onChange, onBolus, initialParams }: ControlsPanelProps) {
+  const p = initialParams ?? {};
+  const [ees, setEes] = useState(p.Ees_VE ?? Ees_VE.default);
+  const [p0, setP0] = useState(p.P0_VE ?? P0_VE.default);
+  const [lambda, setLambda] = useState(p.lambda_VE ?? lambda_VE.default);
+  const [rp, setRp] = useState(p.Rp ?? Rp.default);
+  const [ca, setCa] = useState(p.Ca ?? Ca.default);
+  const [hr, setHr] = useState(p.heartRate ?? heartRate.default);
+  const [eesVd, setEesVd] = useState(p.Ees_VD ?? Ees_VD.default);
+  const [rpPulm, setRpPulm] = useState(p.RpPulm ?? RpPulm.default);
+  const [tone, setTone] = useState(p.venousTone ?? venousTone.default);
+  const [avd, setAvd] = useState(p.avDelay ?? avDelay.default);
+  const [eesSpt, setEesSpt] = useState(p.Ees_spt ?? Ees_spt.default);
+  const [effusion, setEffusion] = useState(p.pericardialEffusionMl ?? pericardialEffusionMl.default);
+  const [pthMode, setPthMode] = useState<PthMode>(p.pthMode ?? pthModeDefault);
+  const [peep, setPeep] = useState(p.peepLevel ?? peepLevel.default);
+  const [aoFwd, setAoFwd] = useState(p.aorticRForward ?? aorticRForward.default);
+  const [aoReg, setAoReg] = useState(p.aorticRRegurg ?? aorticRRegurg.default);
+  const [miFwd, setMiFwd] = useState(p.mitralRForward ?? mitralRForward.default);
+  const [miReg, setMiReg] = useState(p.mitralRRegurg ?? mitralRRegurg.default);
+  const [triFwd, setTriFwd] = useState(p.tricuspidRForward ?? tricuspidRForward.default);
+  const [triReg, setTriReg] = useState(p.tricuspidRRegurg ?? tricuspidRRegurg.default);
+  const [pulFwd, setPulFwd] = useState(p.pulmonicRForward ?? pulmonicRForward.default);
+  const [pulReg, setPulReg] = useState(p.pulmonicRRegurg ?? pulmonicRRegurg.default);
 
   return (
     <section className="panel controls-panel">
@@ -263,6 +292,118 @@ export function ControlsPanel({ onChange, onBolus }: ControlsPanelProps) {
             }}
           />
         )}
+      </fieldset>
+
+      <fieldset>
+        <legend>Válvulas (lesões)</legend>
+        <p className="fieldset-note">
+          Resistência direta alta → estenose. Resistência reversa baixa →
+          insuficiência (≈1000 = valva competente). Escala logarítmica.
+        </p>
+        <Slider
+          label="Aórtica — direta"
+          value={aoFwd}
+          min={aorticRForward.min}
+          max={aorticRForward.max}
+          step={0.0001}
+          unit={aorticRForward.unit}
+          logScale
+          onChange={(v) => {
+            setAoFwd(v);
+            onChange({ aorticRForward: v });
+          }}
+        />
+        <Slider
+          label="Aórtica — reversa"
+          value={aoReg}
+          min={aorticRRegurg.min}
+          max={aorticRRegurg.max}
+          step={1}
+          unit={aorticRRegurg.unit}
+          logScale
+          onChange={(v) => {
+            setAoReg(v);
+            onChange({ aorticRRegurg: v });
+          }}
+        />
+        <Slider
+          label="Mitral — direta"
+          value={miFwd}
+          min={mitralRForward.min}
+          max={mitralRForward.max}
+          step={0.0001}
+          unit={mitralRForward.unit}
+          logScale
+          onChange={(v) => {
+            setMiFwd(v);
+            onChange({ mitralRForward: v });
+          }}
+        />
+        <Slider
+          label="Mitral — reversa"
+          value={miReg}
+          min={mitralRRegurg.min}
+          max={mitralRRegurg.max}
+          step={1}
+          unit={mitralRRegurg.unit}
+          logScale
+          onChange={(v) => {
+            setMiReg(v);
+            onChange({ mitralRRegurg: v });
+          }}
+        />
+        <Slider
+          label="Tricúspide — direta"
+          value={triFwd}
+          min={tricuspidRForward.min}
+          max={tricuspidRForward.max}
+          step={0.0001}
+          unit={tricuspidRForward.unit}
+          logScale
+          onChange={(v) => {
+            setTriFwd(v);
+            onChange({ tricuspidRForward: v });
+          }}
+        />
+        <Slider
+          label="Tricúspide — reversa"
+          value={triReg}
+          min={tricuspidRRegurg.min}
+          max={tricuspidRRegurg.max}
+          step={1}
+          unit={tricuspidRRegurg.unit}
+          logScale
+          onChange={(v) => {
+            setTriReg(v);
+            onChange({ tricuspidRRegurg: v });
+          }}
+        />
+        <Slider
+          label="Pulmonar — direta"
+          value={pulFwd}
+          min={pulmonicRForward.min}
+          max={pulmonicRForward.max}
+          step={0.0001}
+          unit={pulmonicRForward.unit}
+          logScale
+          onChange={(v) => {
+            setPulFwd(v);
+            onChange({ pulmonicRForward: v });
+          }}
+        />
+        <Slider
+          label="Pulmonar — reversa"
+          value={pulReg}
+          min={pulmonicRRegurg.min}
+          max={pulmonicRRegurg.max}
+          step={1}
+          unit={pulmonicRRegurg.unit}
+          logScale
+          onChange={(v) => {
+            setPulReg(v);
+            onChange({ pulmonicRRegurg: v });
+          }}
+        />
       </fieldset>
     </section>
   );

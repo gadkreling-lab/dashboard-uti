@@ -1,11 +1,11 @@
 /**
- * Leitura mínima de métricas — não é o "painel de métricas completo"
- * (esse é escopo da Fase 4, com PVA/MVO2). Útil já na Fase 1 para o
- * usuário relacionar o loop desenhado a números, atualizado no ritmo
- * throttled que já chega do worker (~9 Hz — seguro re-renderizar aqui).
- * Fase 2: acrescenta o lado direito (SV/EF/DC do VD, PAP, PVC, PCP).
+ * Painel de métricas. Fase 1: leitura mínima (loop → números), atualizado
+ * no ritmo throttled que já chega do worker (~9 Hz — seguro re-renderizar
+ * aqui). Fase 2: acrescenta o lado direito (SV/EF/DC do VD, PAP, PVC, PCP).
  * Fase 3: acrescenta a separação transmural vs. medida (MODEL.md 4.4) —
  * EDP do VE e pressão média do AD, sempre lado a lado (nunca só uma).
+ * Fase 4: acrescenta PVA/MVO2/eficiência/Ea/Ea-Ees/τ (MODEL.md Seção 6) —
+ * "painel de métricas completo".
  */
 
 import type { ThrottledMetrics } from "./useSimWorker.ts";
@@ -48,6 +48,17 @@ export function MetricsPanel({ metrics, fps }: MetricsPanelProps) {
         <div><span className="metric-label">EDP VE medida</span> {fmt(metrics?.edpVeMeasured, 1)} mmHg</div>
         <div><span className="metric-label">P. AD transmural</span> {fmt(metrics?.raMeanTransmural, 1)} mmHg</div>
         <div><span className="metric-label">P. AD medida</span> {fmt(metrics?.raMeanMeasured, 1)} mmHg</div>
+      </div>
+      <h3>Trabalho/energia (VE) — PVA/MVO2</h3>
+      <div className="metrics-grid">
+        <div><span className="metric-label">SW</span> {fmt(metrics?.sw, 0)} mmHg·mL</div>
+        <div><span className="metric-label">PE</span> {fmt(metrics?.pe, 0)} mmHg·mL</div>
+        <div><span className="metric-label">PVA</span> {fmt(metrics?.pva, 0)} mmHg·mL</div>
+        <div><span className="metric-label">MVO2</span> {fmt(metrics?.mvo2, 2)} mL O2/bat.</div>
+        <div><span className="metric-label">Eficiência</span> {fmt((metrics?.efficiency ?? 0) * 100, 0)}%</div>
+        <div><span className="metric-label">Ea</span> {fmt(metrics?.ea, 2)} mmHg/mL</div>
+        <div><span className="metric-label">Ea/Ees</span> {fmt(metrics?.eaOverEes, 2)}</div>
+        <div><span className="metric-label">τ (Weiss)</span> {fmt((metrics?.tau ?? Number.NaN) * 1000, 0)} ms</div>
       </div>
       <div className="perf-counters">
         <span>{fps} fps</span>

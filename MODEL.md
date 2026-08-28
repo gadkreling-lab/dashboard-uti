@@ -1,9 +1,12 @@
 # MODEL.md — Fisiologia e equações do simulador de loops P-V
 
-Status: **Fase 3 concluída** (interdependência ventricular via septo,
-pericárdio, pressão intratorácica com separação transmural/medida — ver
-`src/core/interdependence.ts`, `src/core`, `src/worker`, `src/render`,
-`src/ui`, e o resumo de entrega no histórico do projeto). Este documento
+Status: **Fase 4 concluída** (lesões valvares expostas na UI, 18 presets
+clínicos, painel de métricas completo com PVA/MVO2/eficiência/Ea/Ea-Ees/τ,
+reta de Ea no loop P-V — ver `src/core/presets.ts`, `src/core/metrics.ts`,
+Seção 6 abaixo, e o resumo de entrega no histórico do projeto; herda a
+interdependência ventricular via septo, pericárdio, pressão intratorácica
+com separação transmural/medida da Fase 3 — ver `src/core/interdependence.ts`,
+`src/core`, `src/worker`, `src/render`, `src/ui`). Este documento
 especifica o modelo matemático
 completo (incluindo partes que só serão *implementadas* nas Fases 2 em diante), os
 parâmetros com seus valores default/faixas/fontes, e as decisões de modelagem onde
@@ -19,13 +22,16 @@ O `PROMPT.md` original (colado pelo usuário, mantido como está — não editad
 presets e fases de entrega. Duas mudanças de escopo foram aprovadas depois da Fase 1,
 e valem como emenda a esse texto, não como reinterpretação dele:
 
-1. **Novo preset — diurético/diálise (balanço hídrico negativo).** O `PROMPT.md`
+1. **Novo preset — diurético/diálise (balanço hídrico negativo). Implementado na
+   Fase 4** (`src/core/presets.ts`, id `diuretic-dialysis`). O `PROMPT.md`
    Seção 6 lista presets de fluido só na direção positiva (bolus). Balanço hídrico
-   negativo (diurético, ultrafiltração em diálise) entra como preset irmão na Fase 4,
+   negativo (diurético, ultrafiltração em diálise) entra como preset irmão,
    ao lado de bolus/noradrenalina/dobutamina — mecanicamente é a mesma operação de
    `injectVolume` já implementada na Fase 1, só com `volumeMl` negativo (remove
-   volume do compartimento venoso/estressado em vez de adicionar). Não exige
-   arquitetura nova, só o preset e o controle de UI correspondentes na Fase 4.
+   volume do compartimento venoso/estressado em vez de adicionar). Não exigiu
+   arquitetura nova — só o preset e o controle de UI correspondentes, mais uma
+   aplicação em rampa (não instantânea) para evitar uma fragilidade numérica
+   marginal do AD, ver nota de implementação na Seção 6.
 2. **Fase 6 deixa de ser opcional.** Suporte circulatório mecânico (balão
    intra-aórtico, Impella, ECMO VA — cada dispositivo como fonte/dreno de fluxo com
    curva P-Q própria, `PROMPT.md` Seção 8) passa a ser escopo confirmado do projeto,
@@ -1186,6 +1192,81 @@ referências (são fisiologicamente complementares — um define PVA/energia pot
 outro correlaciona PVA com Vo2), mas a citação principal para as **constantes
 numéricas de MVO2** passa a ser corretamente o artigo de 1981.
 
+**Status de implementação (Fase 4)** — `src/core/metrics.ts`:
+
+- **SW** implementado exatamente como especificado (shoelace sobre o traçado
+  amostrado do ciclo fechado, `shoelaceArea`). Duas amostragens independentes
+  convergem para o mesmo valor (validado em `cycleMetricsTracker.test.ts`,
+  <5% de diferença): offline via `recordBeat` (um período exato, fecha
+  sozinho em regime periódico — qualquer fase de partida serve, não precisa
+  de alinhamento à fronteira de ciclo) e streaming via `CycleMetricsTracker`
+  (acumulador O(1) por passo, fechando o polígono contra a 1ª amostra do
+  ciclo corrente — necessário porque o worker em tempo real não pode manter
+  um buffer longo só para recalcular métricas a cada batimento).
+- **PE** implementado por **integral analítica fechada** de `Pes(V)−Ped(V)`
+  entre `V0` (intercepto da ESPVR) e `ESV` — mais preciso que a aproximação
+  triangular original desta seção (usa as curvas reais, não uma reta
+  linearizando a EDPVR), sem custo de integração numérica separada:
+  `∫Pes = Ees/2·(ESV−V0)² + alpha/3·(ESV−V0)³`,
+  `∫Ped = P0/λ·[e^{λ(ESV−V0d)} − e^{λ(V0−V0d)}] − P0·(ESV−V0)`, `PE = ∫Pes − ∫Ped`
+  (clampada em 0 se `ESV<V0`). **Validação:** cruzada contra quadratura
+  numérica independente (regra de Simpson) em `pvaValidation.test.ts`, com e
+  sem a ESPVR não-linear — não o caso geométrico "à mão" originalmente
+  esboçado nesta seção (a forma fechada acima já É a versão exata do
+  cálculo manual, então validar contra Simpson é o cruzamento independente
+  que importa), mais um caso sintético (retângulo/triângulo com área
+  conhecida) para o SW/shoelace em si.
+- **MVO2/eficiência** implementados exatamente como especificado (forma de 2
+  parâmetros `a·PVA+b`, defaults replicados `a=1,53×10⁻⁵`/`b=0,017`, ver
+  `params.ts`). Decomposição de 3 termos **não implementada** (permanece
+  como possível flag pedagógica futura, não decidida).
+- **Ea** agora calculado com o `Pes` **verdadeiro** (pressão do VE no
+  instante de volume mínimo do ciclo), não mais só a aproximação PAS usada
+  pelo teste de validação analítica da Fase 1 (que continua usando PAS,
+  ver `effectiveArterialElastance` — os dois usos coexistem, documentado no
+  comentário da função).
+- **τ (Weiss)** implementado como **regressão log-linear com assíntota de
+  pressão zero** — simplificação sobre o método clássico (que ajusta um
+  terceiro parâmetro `P∞` não-nulo por regressão não-linear). Duas versões,
+  por necessidade de engenharia, não por escolha de modelagem: a offline
+  (`tauWeiss`, usa o traçado completo de `recordBeat`) janela estritamente
+  entre o volume mínimo do ciclo e a primeira amostra em que o volume volta
+  a subir (abertura da mitral) — o relaxamento isovolumétrico "de livro";
+  a streaming (`CycleMetricsTracker`, usada pelo worker em tempo real) não
+  pode "olhar para trás" para achar o mínimo de volume antes de decidir
+  onde a janela começa, então usa o **pico de pressão sistólica** do ciclo
+  como início (detectável em tempo real) — isso inclui um pedaço da ejeção
+  tardia além do relaxamento isovolumétrico estrito, uma imprecisão
+  adicional aceita para manter o cálculo O(1) por passo.
+- **Presets clínicos** — `src/core/presets.ts`, 18 no total: os 16 itens
+  separados por "·" do `PROMPT.md` Seção 6, com "insuficiência aórtica
+  aguda vs. crônica" desdobrado em 2 presets selecionáveis (17), mais o
+  diurético/diálise aprovado como emenda (18). Cada preset é um conjunto
+  completo de overrides sobre `defaultParams()` (não deltas incrementais),
+  reaplicando o cenário inteiro de forma reprodutível. **Nota de
+  engenharia:** 3 presets (choque séptico, diurético/diálise, PEEP alto)
+  não podem aplicar sua perturbação completa instantaneamente a partir do
+  reset — isso empurra momentaneamente o AD abaixo de zero (mesma
+  fragilidade de EDPVR ultra-complacente perto do basal documentada na
+  investigação de Guyton da Fase 3, ver Seção 3.5/`LIMITATIONS.md`), mesmo
+  já a partir de um estado assentado. Solução: esses 3 presets assentam
+  ~20s no basal e então aplicam a mudança/bolus em **rampa curta** (10
+  passos ao longo de ~4s, `useSimWorker.ts`), reproduzindo o caminho já
+  comprovadamente estável de um usuário arrastando um slider aos poucos —
+  não um salto único. Validado em `presets.test.ts` (todos os 18 presets,
+  estabilidade de 30 batimentos em cada etapa).
+- **Reta de Ea no loop P-V** — `canvasPvLoop.ts`, segmento clássico de
+  Sunagawa de `(EDV,0)` a `(ESV,Pes)`, só no painel do VE. **Bug real
+  encontrado e corrigido durante a verificação visual desta fase:**
+  `computeAutoViewBox` garantia a visibilidade da ESPVR/EDPVR avaliando a
+  ESPVR em `V=EDV` (em vez de perto do `ESV`, onde ela de fato encontra a
+  alça) — `Pes(EDV)` é uma extrapolação bem além da faixa fisiologicamente
+  relevante (a câmara nunca fica tão rígida naquele volume, está ejetando
+  durante toda a faixa), o que inflava a escala vertical do painel em
+  2-3× e espremia a alça real num punhado de pixels. Corrigido avaliando
+  ESPVR perto do ESV e EDPVR perto do EDV (a porção extrapolada de cada
+  curva ainda é desenhada, só sai do topo do canvas via clipping normal).
+
 ---
 
 ## 7. Parâmetros — tabela default/faixa/fonte
@@ -1266,7 +1347,7 @@ forçado para dentro da faixa porque fazer isso exigia reduzir
 (compartimentos acoplados) — registrado como uma limitação conhecida do
 ajuste atual, não corrigido às cegas (ver `LIMITATIONS.md`).
 
-### 7.3 Válvulas (ativo desde a Fase 1), pericárdio/interdependência/torácico (Fase 3), MVO2 (documentado agora, Fase 4)
+### 7.3 Válvulas (ativo desde a Fase 1, lesões expostas na UI na Fase 4), pericárdio/interdependência/torácico (Fase 3), MVO2 (Fase 4)
 
 | Parâmetro | Default | Faixa | Unidade | Fonte |
 |---|---|---|---|---|
@@ -1286,7 +1367,7 @@ ajuste atual, não corrigido às cegas (ver `LIMITATIONS.md`).
 
 ---
 
-## 8. Resumo das decisões de modelagem com trade-off explícito (D1–D8)
+## 8. Resumo das decisões de modelagem com trade-off explícito (D1–D9)
 
 - **D1 — fator de conversão para dyn·s·cm⁻⁵ (revisado após feedback):** minha
   correção original estava incompleta — não é "1333, não 80", são **os dois, para
@@ -1343,6 +1424,14 @@ ajuste atual, não corrigido às cegas (ver `LIMITATIONS.md`).
   passo fixo porque a exponencial pericárdica acopla os 4 volumes de câmara
   simultaneamente (diferente de qualquer EDPVR isolada) — `λp=200` mantém a
   derivada dentro do regime integrável, ao custo de um sinal mais gradual.
+- **D9 — τ de Weiss com assíntota zero, e duas janelas de cálculo diferentes
+  (offline vs. streaming) (Fase 4):** ver Seção 6, "Status de implementação".
+  Resumo: assíntota-zero é uma simplificação sobre o método clássico
+  (3 parâmetros); a versão streaming usada pelo worker em tempo real não
+  pode "olhar para trás" para achar o volume mínimo do ciclo antes de
+  decidir onde a janela de regressão começa, então usa o pico de pressão
+  sistólica como proxy — inclui um pedaço da ejeção tardia, imprecisão
+  aceita pela restrição de ser O(1) por passo.
 
 ---
 
