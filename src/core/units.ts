@@ -29,6 +29,8 @@ export type mmHg_s_per_mL = number;
 export type mmHg_s2_per_mL = number;
 /** Constante de rigidez exponencial da EDPVR: 1/mL */
 export type per_mL = number;
+/** Condutância (inclinação da curva P-Q de um dispositivo de suporte circulatório, Fase 6): mL/s por mmHg */
+export type mL_per_s_per_mmHg = number;
 
 /**
  * Conversão de resistência de mmHg·s/mL (unidade canônica) para

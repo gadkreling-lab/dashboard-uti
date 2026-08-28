@@ -10,7 +10,7 @@ captura.
 > **Disclaimer.** Ferramenta educacional. Não validada para decisão
 > clínica em pacientes individuais.
 
-## Status: Fase 5
+## Status: Fase 6 (todas as fases do PROMPT.md entregues, incluindo a opcional)
 
 Circuito fechado completo (Fase 2: VE, VD, AE, AD, 4 válvulas, Windkessel
 sistêmico + pulmonar, compartimentos venosos com volume estressado/
@@ -19,19 +19,23 @@ septo, pericárdio (com efusão/tamponamento) e pressão intratorácica com
 separação transmural/medida (Fase 3), ver `src/core/interdependence.ts`,
 + lesões valvares expostas na UI, 18 presets clínicos e painel de
 métricas completo com PVA/MVO2/eficiência/Ea/Ea-Ees/τ (Fase 4), ver
-`src/core/presets.ts`/`src/core/metrics.ts`, **+ modo didático: anotações
+`src/core/presets.ts`/`src/core/metrics.ts`, + modo didático: anotações
 das 4 fases do ciclo no loop do VE, comparação antes/depois (loop
-"fantasma"), exportação de PNG/CSV, e tour guiado (Fase 5)**, ver
-`src/ui/DidacticPanel.tsx`. Dois painéis de loop P-V (VE e VD, cada um com
-a curva transmural e a curva de pressão *medida* — transmural + Pth —
-sobrepostas, mais a reta de Ea no painel do VE), traçados de
-`P_VE(t)`/`P_ao(t)`, painel de métricas com a leitura transmural-vs-medida
-sempre em par, seletor de presets clínicos com nota explicativa, e sliders
-de contratilidade (`Ees` VE/VD), EDPVR (`P0`, `λ`), pós-carga sistêmica
-(`Rp`, `Ca`) e pulmonar (`RpPulm`), frequência cardíaca, tônus venoso,
-atraso AV, rigidez septal, efusão pericárdica, modo de ventilação
-(espontânea/PEEP) e resistências de válvula (lesões — estenose/
-insuficiência, escala logarítmica, 4 valvas). Tudo em Canvas 2D,
+"fantasma"), exportação de PNG/CSV, e tour guiado (Fase 5), ver
+`src/ui/DidacticPanel.tsx`, **+ suporte circulatório mecânico: IABP
+(contrapulsação), Impella (VE→Ao) e ECMO VA — cada um como fonte/dreno de
+fluxo (ou, no caso do IABP, deslocamento de volume) com sua própria curva
+P-Q, ligáveis simultaneamente (Fase 6)**, ver `src/core/devices.ts`.
+Dois painéis de loop P-V (VE e VD, cada um com a curva transmural e a
+curva de pressão *medida* — transmural + Pth — sobrepostas, mais a reta
+de Ea no painel do VE), traçados de `P_VE(t)`/`P_ao(t)`, painel de
+métricas com a leitura transmural-vs-medida sempre em par, seletor de
+presets clínicos com nota explicativa, e sliders de contratilidade (`Ees`
+VE/VD), EDPVR (`P0`, `λ`), pós-carga sistêmica (`Rp`, `Ca`) e pulmonar
+(`RpPulm`), frequência cardíaca, tônus venoso, atraso AV, rigidez septal,
+efusão pericárdica, modo de ventilação (espontânea/PEEP), resistências de
+válvula (lesões — estenose/insuficiência, escala logarítmica, 4 valvas) e
+suporte circulatório mecânico (IABP/Impella/ECMO). Tudo em Canvas 2D,
 atualizado em tempo real a partir de um Web Worker.
 
 O que **não** está ainda (ver `ARCHITECTURE.md` Seção 7 para o escopo
@@ -74,8 +78,12 @@ de uma vez, sem rampa — ver `guardFlow`/MODEL.md 6/D10), convergência do
 acumulador de métricas em tempo real (SW/PVA/MVO2/Ea) contra o cálculo
 offline, regressão da correção de causa raiz de `guardFlow` (PEEP=15 a
 partir de um estado recém-criado, tamponamento extremo + tônus venoso
-máximo simultâneos), e (Fase 5) localização do último ciclo fechado,
-captura do loop "fantasma" e expansão do viewbox para incluí-lo.
+máximo simultâneos), (Fase 5) localização do último ciclo fechado,
+captura do loop "fantasma" e expansão do viewbox para incluí-lo, e (Fase 6)
+as assinaturas de cada dispositivo de suporte mecânico (IABP → ↑PAD,
+Impella → ↑PAM e ↓EDV sob função comprometida, ECMO → ↑PAM sob falência
+quase completa da bomba nativa) e estabilidade com os 3 ligados
+simultaneamente no topo de suas faixas.
 
 ## Estrutura do projeto
 

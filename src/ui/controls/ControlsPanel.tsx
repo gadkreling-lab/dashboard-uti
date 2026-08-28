@@ -6,6 +6,8 @@
  * (tamponamento) e pressão intratorácica (ventilação espontânea/PEEP).
  * Fase 4 acrescenta: resistências de válvula (lesões — estenose/
  * insuficiência, MODEL.md 2.1/7.3) e o seletor de presets clínicos.
+ * Fase 6 acrescenta: suporte circulatório mecânico (IABP, Impella, ECMO
+ * VA — MODEL.md 4.5).
  */
 
 import { useState } from "react";
@@ -14,10 +16,15 @@ import {
   aorticRRegurg,
   avDelay,
   Ca,
+  ecmoK,
+  ecmoQ0,
   Ees_spt,
   Ees_VD,
   Ees_VE,
   heartRate,
+  iabpVolumeMl,
+  impellaK,
+  impellaQ0,
   lambda_VE,
   mitralRForward,
   mitralRRegurg,
@@ -78,6 +85,14 @@ export function ControlsPanel({ onChange, onBolus, initialParams }: ControlsPane
   const [triReg, setTriReg] = useState(p.tricuspidRRegurg ?? tricuspidRRegurg.default);
   const [pulFwd, setPulFwd] = useState(p.pulmonicRForward ?? pulmonicRForward.default);
   const [pulReg, setPulReg] = useState(p.pulmonicRRegurg ?? pulmonicRRegurg.default);
+  const [iabpOn, setIabpOn] = useState(p.iabpEnabled ?? false);
+  const [iabpVol, setIabpVol] = useState(p.iabpVolumeMl ?? iabpVolumeMl.default);
+  const [impellaOn, setImpellaOn] = useState(p.impellaEnabled ?? false);
+  const [impellaQ, setImpellaQ] = useState(p.impellaQ0 ?? impellaQ0.default);
+  const [impellaKVal, setImpellaKVal] = useState(p.impellaK ?? impellaK.default);
+  const [ecmoOn, setEcmoOn] = useState(p.ecmoEnabled ?? false);
+  const [ecmoQ, setEcmoQ] = useState(p.ecmoQ0 ?? ecmoQ0.default);
+  const [ecmoKVal, setEcmoKVal] = useState(p.ecmoK ?? ecmoK.default);
 
   return (
     <section className="panel controls-panel">
@@ -404,6 +419,124 @@ export function ControlsPanel({ onChange, onBolus, initialParams }: ControlsPane
             onChange({ pulmonicRRegurg: v });
           }}
         />
+      </fieldset>
+
+      <fieldset>
+        <legend>Suporte circulatório mecânico</legend>
+        <p className="fieldset-note">
+          Cada dispositivo como fonte/dreno de fluxo com curva P-Q própria
+          (IABP: deslocamento de volume sincronizado ao ciclo). Ligar mais
+          de um ao mesmo tempo é permitido (ex.: Impella + IABP).
+        </p>
+
+        <label className="didactic-checkbox">
+          <input
+            type="checkbox"
+            checked={iabpOn}
+            onChange={(e) => {
+              const v = e.target.checked;
+              setIabpOn(v);
+              onChange({ iabpEnabled: v });
+            }}
+          />
+          IABP (balão intra-aórtico)
+        </label>
+        {iabpOn && (
+          <Slider
+            label="Volume do balão"
+            value={iabpVol}
+            min={iabpVolumeMl.min}
+            max={iabpVolumeMl.max}
+            step={1}
+            unit={iabpVolumeMl.unit}
+            onChange={(v) => {
+              setIabpVol(v);
+              onChange({ iabpVolumeMl: v });
+            }}
+          />
+        )}
+
+        <label className="didactic-checkbox">
+          <input
+            type="checkbox"
+            checked={impellaOn}
+            onChange={(e) => {
+              const v = e.target.checked;
+              setImpellaOn(v);
+              onChange({ impellaEnabled: v });
+            }}
+          />
+          Impella (VE → aorta)
+        </label>
+        {impellaOn && (
+          <>
+            <Slider
+              label="Fluxo máx. (Q0)"
+              value={impellaQ}
+              min={impellaQ0.min}
+              max={impellaQ0.max}
+              step={1}
+              unit={impellaQ0.unit}
+              onChange={(v) => {
+                setImpellaQ(v);
+                onChange({ impellaQ0: v });
+              }}
+            />
+            <Slider
+              label="Inclinação P-Q (k)"
+              value={impellaKVal}
+              min={impellaK.min}
+              max={impellaK.max}
+              step={0.01}
+              unit={impellaK.unit}
+              onChange={(v) => {
+                setImpellaKVal(v);
+                onChange({ impellaK: v });
+              }}
+            />
+          </>
+        )}
+
+        <label className="didactic-checkbox">
+          <input
+            type="checkbox"
+            checked={ecmoOn}
+            onChange={(e) => {
+              const v = e.target.checked;
+              setEcmoOn(v);
+              onChange({ ecmoEnabled: v });
+            }}
+          />
+          ECMO VA (veno-arterial)
+        </label>
+        {ecmoOn && (
+          <>
+            <Slider
+              label="Fluxo máx. (Q0)"
+              value={ecmoQ}
+              min={ecmoQ0.min}
+              max={ecmoQ0.max}
+              step={1}
+              unit={ecmoQ0.unit}
+              onChange={(v) => {
+                setEcmoQ(v);
+                onChange({ ecmoQ0: v });
+              }}
+            />
+            <Slider
+              label="Inclinação P-Q (k)"
+              value={ecmoKVal}
+              min={ecmoK.min}
+              max={ecmoK.max}
+              step={0.01}
+              unit={ecmoK.unit}
+              onChange={(v) => {
+                setEcmoKVal(v);
+                onChange({ ecmoK: v });
+              }}
+            />
+          </>
+        )}
       </fieldset>
     </section>
   );

@@ -1,12 +1,17 @@
 # MODEL.md — Fisiologia e equações do simulador de loops P-V
 
-Status: **Fase 4 concluída** (lesões valvares expostas na UI, 18 presets
-clínicos, painel de métricas completo com PVA/MVO2/eficiência/Ea/Ea-Ees/τ,
-reta de Ea no loop P-V — ver `src/core/presets.ts`, `src/core/metrics.ts`,
-Seção 6 abaixo, e o resumo de entrega no histórico do projeto; herda a
+Status: **Fase 6 concluída — todas as fases do PROMPT.md entregues,
+incluindo a opcional.** Fase 6 (suporte circulatório mecânico — IABP,
+Impella, ECMO VA, cada um como fonte/dreno de fluxo ou deslocamento de
+volume com sua própria curva P-Q, ver Seção 4.5) e Fase 5 (modo didático —
+anotações de fase, comparação antes/depois, exportação PNG/CSV, tour
+guiado, ver `ARCHITECTURE.md` "Fase 5") somam-se a: Fase 4 (lesões
+valvares expostas na UI, 18 presets clínicos, painel de métricas completo
+com PVA/MVO2/eficiência/Ea/Ea-Ees/τ, reta de Ea no loop P-V — ver
+`src/core/presets.ts`, `src/core/metrics.ts`, Seção 6 abaixo) e a
 interdependência ventricular via septo, pericárdio, pressão intratorácica
 com separação transmural/medida da Fase 3 — ver `src/core/interdependence.ts`,
-`src/core`, `src/worker`, `src/render`, `src/ui`). Este documento
+`src/core`, `src/worker`, `src/render`, `src/ui`. Este documento
 especifica o modelo matemático
 completo (incluindo partes que só serão *implementadas* nas Fases 2 em diante), os
 parâmetros com seus valores default/faixas/fontes, e as decisões de modelagem onde
@@ -992,6 +997,82 @@ regime estável mostra claramente as duas curvas separadas, mais acentuado
 no VD que no VE). ESPVR/EDPVR de referência continuam desenhadas só na
 versão transmural (são propriedades intrínsecas da câmara, não fazem
 sentido "medidas").
+
+### 4.5 Suporte circulatório mecânico (Fase 6 — implementado)
+
+PROMPT.md Seção 8 (tabela de fases) descreve o requisito em uma frase:
+"cada dispositivo como fonte/dreno de fluxo com sua própria curva P-Q" —
+opcional no texto original, tornado obrigatório por emenda de escopo
+aprovada após a Fase 1 (ver "Emendas ao escopo original" no topo deste
+documento). Três dispositivos, `src/core/devices.ts`:
+
+**IABP (balão intra-aórtico) — contrapulsação.** Ao contrário de Impella/
+ECMO, o IABP não é uma fonte/dreno de *fluxo de sangue* — é um balão que
+infla e desinfla dentro do próprio compartimento aórtico, deslocando
+volume sem participar da circulação. Modelado como um termo de volume
+"virtual" somado à equação de pressão do compartimento arterial sistêmico:
+
+```
+V_balão(t) = V_max · (1 − e(t))
+P_ao = (V_ao − V_ao,unstressed + V_balão(t)) / Ca
+```
+
+usando a mesma `e(t)` já calculada para a ativação ventricular (double-Hill
+ou seno, Seção 1.4) como sincronismo: `e(t)` baixo (diástole) → balão
+inflado (`V_balão` alto) → `P_ao` aumentada (augmentation diastólica,
+melhora perfusão coronariana); `e(t)` alto (sístole) → balão desinflado →
+sem acréscimo de pressão (redução da pós-carga que o VE enxerga no início
+da ejeção). Como `V_balão` nunca entra em `derivatives()`, não há
+nenhum efeito na conservação de volume de sangue — é puramente um termo de
+pressão, testado (`devices.test.ts`) para produzir o sinal esperado: ↑PAD
+com o balão ligado.
+
+**Impella — bomba axial VE→Ao.** Fonte/dreno de fluxo real, contornando a
+valva aórtica:
+
+```
+Q_impella = max(0, Q0 − k·(P_ao − P_ve))
+```
+
+Curva P-Q linear simplificada (não a curva exata de nenhum fabricante) —
+fluxo máximo `Q0` a gradiente zero, caindo conforme a pós-carga (`P_ao`)
+sobe em relação à pressão de sucção (`P_ve`); `max(0, ...)` porque a bomba
+não reverte de sentido. Entra em `derivatives()` como um termo adicional
+nas equações do VE e do compartimento arterial sistêmico (drena o VE,
+alimenta a aorta) — ver topologia em `circulation.ts`. Testado: ↑PAM e
+↓EDV do VE (descarga ventricular) com a bomba ligada sob função
+ventricular comprometida.
+
+**ECMO VA (veno-arterial).** Mesma forma de curva P-Q do Impella, mas
+drenando o compartimento venoso sistêmico e devolvendo ao arterial
+sistêmico — contorna o coração inteiro:
+
+```
+Q_ecmo = max(0, Q0 − k·(P_ao − P_sv))
+```
+
+Testado: sustenta PAM substancialmente mais alta que a bomba nativa
+sozinha sob falência quase completa (`Ees_VE`/`Ees_VD` muito reduzidos) —
+o cenário em que o ECMO é clinicamente indicado, não hemodinâmica normal.
+
+**Proteção contra volume negativo (`guardFlow`, Seção 6/decisão D10):**
+`Q_impella`/`Q_ecmo` passam pelo mesmo `guardFlow` que protege os 8 fluxos
+do circuito — como ambos são sempre `≥0` por construção (`max(0,...)`),
+`guardFlow` só precisa proteger o lado "fonte" (VE para o Impella, `V_sv`
+para o ECMO), nunca reverte de sentido.
+
+**Simplificações deliberadas, registradas (ver `LIMITATIONS.md`):**
+constante `k` (inclinação da curva P-Q) é uma aproximação didática linear,
+não a curva de nenhum dispositivo comercial específico; nenhuma interação
+entre dispositivos é modelada além da soma direta de seus fluxos (ex.:
+Impella + IABP simultâneos apenas somam seus efeitos, sem nenhuma
+interação hemodinâmica adicional entre eles); a métrica `co` do painel
+continua medindo só o débito **nativo** (via valva aórtica) — não inclui
+`Q_impella`/`Q_ecmo`, então com um desses dispositivos ligado o débito
+total de perfusão é maior do que o `co` exibido sugere (registrado como
+simplificação, não corrigido nesta fase: exibir débito total exigiria uma
+métrica nova, `co_total = co + Q_impella_médio + Q_ecmo_médio`, fora do
+escopo desta fase).
 
 ---
 

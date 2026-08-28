@@ -12,6 +12,8 @@
 import type {
   mL,
   mL_per_mmHg,
+  mL_per_s,
+  mL_per_s_per_mmHg,
   mmHg,
   mmHg_per_mL,
   mmHg_s_per_mL,
@@ -600,6 +602,70 @@ export const mvo2B: ParamSpec<number> = spec(
 );
 
 // ---------------------------------------------------------------------------
+// Suporte circulatório mecânico (MODEL.md 4.5, Fase 6 — PROMPT.md Seção 8,
+// "opcional" no texto original, tornada obrigatória por emenda de escopo
+// aprovada após a Fase 1, ver "Emendas ao escopo original" no topo de
+// MODEL.md). Cada dispositivo como fonte/dreno de fluxo com sua própria
+// curva P-Q (Impella/ECMO) ou como deslocamento de volume sincronizado ao
+// ciclo (IABP) — ver `devices.ts`. Flags `*Enabled` são booleanas simples
+// (não `ParamSpec` — a UI usa checkbox, não slider; default sempre `false`
+// para não alterar o regime calibrado quando o dispositivo não está em
+// uso, mesmo princípio já usado em `pthAmplitude`/Fase 3).
+// ---------------------------------------------------------------------------
+
+export const iabpEnabled = false;
+/**
+ * Volume de deslocamento do balão (stroke volume) — faixa clínica típica
+ * de balões intra-aórticos adultos, 30-50 mL (Datascope/Maquet, capacidade
+ * nominal 30-50cc conforme tamanho do paciente).
+ */
+export const iabpVolumeMl: ParamSpec<mL> = spec(
+  40,
+  0,
+  60,
+  "mL",
+  "MODEL.md 4.5 — capacidade nominal típica de balão intra-aórtico adulto (30-50 mL)",
+);
+
+export const impellaEnabled = false;
+/**
+ * Fluxo máximo a gradiente zero (curva P-Q simplificada, linear —
+ * `Q = max(0, Q0 − k·ΔP)`). Default ≈ Impella CP (débito máximo ~3,5 L/min
+ * = 58,3 mL/s).
+ */
+export const impellaQ0: ParamSpec<mL_per_s> = spec(
+  58,
+  0,
+  100,
+  "mL/s",
+  "MODEL.md 4.5 — Impella CP, débito máximo ~3,5 L/min a gradiente de pressão zero; faixa até ~100 mL/s cobre a família Impella 5.0/5.5",
+);
+export const impellaK: ParamSpec<mL_per_s_per_mmHg> = spec(
+  0.2,
+  0.05,
+  0.6,
+  "mL/s/mmHg",
+  "MODEL.md 4.5 — inclinação simplificada (linear) da curva P-Q de uma bomba axial na faixa operacional clínica; não é a curva do fabricante, é uma aproximação didática",
+);
+
+export const ecmoEnabled = false;
+/** Fluxo máximo a gradiente zero. Default ≈ 4 L/min, débito típico de ECMO VA em adulto. */
+export const ecmoQ0: ParamSpec<mL_per_s> = spec(
+  67,
+  0,
+  120,
+  "mL/s",
+  "MODEL.md 4.5 — débito típico de ECMO VA em adulto, 3-6 L/min; faixa até 120 mL/s (~7,2 L/min) cobre suporte de alto fluxo",
+);
+export const ecmoK: ParamSpec<mL_per_s_per_mmHg> = spec(
+  0.15,
+  0.05,
+  0.5,
+  "mL/s/mmHg",
+  "MODEL.md 4.5 — inclinação simplificada (linear) da curva P-Q de uma bomba centrífuga na faixa operacional clínica; aproximação didática, não a curva do fabricante",
+);
+
+// ---------------------------------------------------------------------------
 // Integração numérica (MODEL.md Seção 5)
 // ---------------------------------------------------------------------------
 
@@ -696,6 +762,14 @@ export function defaultParams() {
     peepLevel: peepLevel.default,
     mvo2A: mvo2A.default,
     mvo2B: mvo2B.default,
+    iabpEnabled,
+    iabpVolumeMl: iabpVolumeMl.default,
+    impellaEnabled,
+    impellaQ0: impellaQ0.default,
+    impellaK: impellaK.default,
+    ecmoEnabled,
+    ecmoQ0: ecmoQ0.default,
+    ecmoK: ecmoK.default,
   };
 }
 

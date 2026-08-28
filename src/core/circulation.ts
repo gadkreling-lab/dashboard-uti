@@ -5,13 +5,19 @@
  * tricúspide, pulmonar), Windkessel sistêmico de 3 elementos (Zc, Ca, Rp),
  * Windkessel pulmonar de 2 elementos (RpPulm, CaPulm — sem Zc próprio
  * documentado, MODEL.md 3.3), e compartimentos venosos sistêmico/pulmonar
- * com volume estressado/não-estressado (MODEL.md 3.2–3.4).
+ * com volume estressado/não-estressado (MODEL.md 3.2–3.4). Fase 6: suporte
+ * circulatório mecânico (MODEL.md 4.5, `devices.ts`) — Impella (VE→Ao,
+ * contorna a valva aórtica) e ECMO VA (Sv→Ao, contorna o coração inteiro)
+ * como fluxos adicionais; IABP como deslocamento de volume na equação de
+ * pressão de `V_ao` (não é um fluxo, não muda a topologia abaixo).
  *
  * Topologia (conservação de volume garantida por construção — cada fluxo
  * aparece com sinais opostos em exatamente duas derivadas de estado):
  *
  *   V_pv --[Rpv]--> AE --[mitral]--> VE --[aórtica+Zc]--> V_ao --[Rp]-->
  *   V_sv --[Rv]--> AD --[tricúspide]--> VD --[pulmonar]--> V_pa --[RpPulm]--> V_pv
+ *   VE --[Impella]--> V_ao (contorna a valva aórtica, Fase 6)
+ *   V_sv --[ECMO VA]--> V_ao (contorna o coração inteiro, Fase 6)
  *
  * Referencial de pressão (MODEL.md 4.4): câmaras e vasculatura pulmonar são
  * estruturas intratorácicas — a pressão que a relação TVE/Windkessel produz
@@ -33,6 +39,7 @@ import {
   chamberPressure,
   type ActivationParams,
 } from "./chambers.ts";
+import { ecmoFlow, iabpBalloonVolume, impellaFlow } from "./devices.ts";
 import {
   intrathoracicPressure,
   pericardialPressure,
@@ -150,8 +157,15 @@ export function pRightAtrium(v: number, t: s, p: SimParams): mmHg {
   );
 }
 
-export function pArterial(vAo: number, p: SimParams): mmHg {
-  return (vAo - p.aoUnstressed) / p.Ca;
+/**
+ * Pressão do compartimento arterial sistêmico. `t` é necessário desde a
+ * Fase 6: o IABP soma um volume "virtual" de deslocamento (não é sangue,
+ * não muda `vAo`) que pressuriza o compartimento — ver
+ * `devices.ts#iabpBalloonVolume`.
+ */
+export function pArterial(vAo: number, p: SimParams, t: s): mmHg {
+  const balloonVolume = iabpBalloonVolume(t, activationParamsFrom(p), p);
+  return (vAo - p.aoUnstressed + balloonVolume) / p.Ca;
 }
 
 export function pPulmonaryArterial(vPa: number, p: SimParams): mmHg {
@@ -236,6 +250,10 @@ export interface InstantaneousQuantities {
   qPulmonic: mL_per_s;
   qPulmPeripheral: mL_per_s;
   qPulmVenous: mL_per_s;
+  /** Fluxo do Impella (VE → Ao, contornando a valva aórtica) — 0 se desligado. MODEL.md 4.5, Fase 6. */
+  qImpella: mL_per_s;
+  /** Fluxo do ECMO VA (Sv → Ao, contornando o coração inteiro) — 0 se desligado. MODEL.md 4.5, Fase 6. */
+  qEcmo: mL_per_s;
 }
 
 /** Calcula pressões e fluxos instantâneos do sistema, sem alterar o estado. */
@@ -283,7 +301,7 @@ export function instantaneousQuantities(
   const pAeMeasured = pAe + pth;
   const pAdMeasured = pAd + pth;
 
-  const pAo = pArterial(state[IDX_V_AO], p);
+  const pAo = pArterial(state[IDX_V_AO], p, t);
   const pSv = pSystemicVenous(state[IDX_V_SV], p);
   const pPa = pPulmonaryArterial(state[IDX_V_PA], p);
   const pPv = pPulmonaryVenous(state[IDX_V_PV], p);
@@ -315,6 +333,13 @@ export function instantaneousQuantities(
   const qSystemic = guardFlow((pAo - pSv) / p.Rp, vAo, vSv);
   const qVenousReturn = guardFlow((pSv - pAdMeasured) / p.Rv, vSv, vAd);
 
+  // Suporte circulatório mecânico (MODEL.md 4.5, Fase 6) — cada um 0 se
+  // desligado (ver `devices.ts`). Sempre ≥0 por construção (`max(0,...)`
+  // nas curvas P-Q), então `guardFlow` só precisa proteger o lado "fonte"
+  // (o dispositivo nunca reverte de sentido).
+  const qImpella = guardFlow(impellaFlow(pVe, pAo, p), vVe, vAo);
+  const qEcmo = guardFlow(ecmoFlow(pSv, pAo, p), vSv, vAo);
+
   return {
     t,
     vSpt,
@@ -340,6 +365,8 @@ export function instantaneousQuantities(
     qPulmonic,
     qPulmPeripheral,
     qPulmVenous,
+    qImpella,
+    qEcmo,
   };
 }
 
@@ -355,12 +382,16 @@ export function derivatives(
 ): void {
   const q = instantaneousQuantities(state, t, p);
 
-  out[IDX_V_VE] = q.qMitral - q.qAo;
+  // Impella drena o VE direto (contorna a valva aórtica) e devolve à Ao;
+  // ECMO VA drena o Sv e devolve à Ao (contorna o coração inteiro) — ver
+  // MODEL.md 4.5, Fase 6. O IABP não aparece aqui: não é um fluxo, é um
+  // deslocamento de volume dentro da equação de pressão (`pArterial`).
+  out[IDX_V_VE] = q.qMitral - q.qAo - q.qImpella;
   out[IDX_V_VD] = q.qTricuspid - q.qPulmonic;
   out[IDX_V_AE] = q.qPulmVenous - q.qMitral;
   out[IDX_V_AD] = q.qVenousReturn - q.qTricuspid;
-  out[IDX_V_AO] = q.qAo - q.qSystemic;
-  out[IDX_V_SV] = q.qSystemic - q.qVenousReturn;
+  out[IDX_V_AO] = q.qAo - q.qSystemic + q.qImpella + q.qEcmo;
+  out[IDX_V_SV] = q.qSystemic - q.qVenousReturn - q.qEcmo;
   out[IDX_V_PA] = q.qPulmonic - q.qPulmPeripheral;
   out[IDX_V_PV] = q.qPulmPeripheral - q.qPulmVenous;
 }

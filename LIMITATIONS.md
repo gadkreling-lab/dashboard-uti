@@ -9,7 +9,7 @@ original deste arquivo.
 > **Disclaimer.** Ferramenta educacional. Não validada para decisão clínica
 > em pacientes individuais.
 
-## Escopo ainda não implementado (fases futuras, não são "erros" da Fase 1/2/3/4)
+## Escopo ainda não implementado (não são "erros" das fases entregues)
 
 - **Inertância aórtica (`L`)** — MODEL.md 2.2 documenta a formulação, mas
   não está implementada em nenhuma fase (a via de saída aórtica continua
@@ -69,6 +69,25 @@ original deste arquivo.
 
 ## Simplificações deliberadas do formalismo (relevantes em qualquer fase)
 
+- **Suporte circulatório mecânico (Fase 6) usa curvas P-Q lineares
+  didáticas, não a curva de nenhum fabricante específico.** `Q = max(0,
+  Q0 − k·ΔP)` (MODEL.md 4.5) captura a assinatura qualitativa certa
+  (fluxo caindo com o gradiente contra a bomba) mas não reproduz a forma
+  exata da curva de um Impella/ECMO real — `Q0`/`k` são calibrados para a
+  ordem de grandeza clínica certa (débito máximo, faixa de sensibilidade
+  ao afterload), não para bater ponto a ponto com uma folha de
+  especificação de fabricante.
+- **Nenhuma interação hemodinâmica entre dispositivos além da soma direta
+  de seus fluxos.** Ligar Impella + IABP simultaneamente, por exemplo,
+  soma os dois efeitos independentemente — o modelo não captura nenhuma
+  interação adicional entre eles (ex.: como a contrapulsação do IABP
+  poderia mudar sutilmente o gradiente que o Impella "vê").
+- **A métrica `co` (débito cardíaco) do painel de métricas continua
+  medindo só o débito *nativo*, via valva aórtica — não inclui o fluxo de
+  Impella/ECMO quando ligados.** Com um desses dispositivos ativo, a
+  perfusão sistêmica total é maior do que `co` sugere. Registrado como
+  simplificação consciente (MODEL.md 4.5): uma métrica `co_total`
+  separada ficaria para trabalho futuro.
 - **`λ` (rigidez EDPVR) é uma rigidez de câmara, não uma propriedade pura
   do músculo.** Glantz & Parmley (1978) mostram, com um modelo mecânico
   derivado de primeiros princípios, que a curva P-V diastólica muda com

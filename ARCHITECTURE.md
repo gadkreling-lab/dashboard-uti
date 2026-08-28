@@ -479,6 +479,53 @@ anotações de fase, overlay fantasma (screenshot com as 4 legendas visíveis
 e o loop cinza tracejado atrás do atual), export de PNG/CSV disparando
 downloads reais com conteúdo correto, e o modal do tour abrindo/avançando.
 
+### Fase 6 (entregue) — suporte circulatório mecânico
+
+Escopo de PROMPT.md 8 (tabela de fases, "cada dispositivo como
+fonte/dreno de fluxo com sua própria curva P-Q"), tornado obrigatório por
+emenda de escopo aprovada após a Fase 1 (ver MODEL.md "Emendas ao escopo
+original"). Nenhum dispositivo é um compartimento de estado novo — só
+termos adicionais nas equações de fluxo/pressão já existentes.
+
+**`devices.ts` (novo):** `iabpBalloonVolume` (IABP — deslocamento de
+volume sincronizado a `e(t)`, não um fluxo), `impellaFlow`/`ecmoFlow`
+(curvas P-Q lineares simplificadas, `Q = max(0, Q0 − k·ΔP)`). Ver MODEL.md
+4.5 (nova seção) para a derivação completa e as simplificações
+declaradas.
+
+**`circulation.ts` estendido:**
+- `pArterial` ganha um 3º parâmetro `t` — só call site, dentro de
+  `instantaneousQuantities`, atualizado.
+- `InstantaneousQuantities` ganha `qImpella`/`qEcmo`.
+- `derivatives()`: Impella subtrai do VE e soma à Ao (contorna a valva
+  aórtica); ECMO subtrai do `V_sv` e soma à Ao (contorna o coração
+  inteiro). Ambos passam por `guardFlow` (mesma proteção da Fase 4/D10) —
+  como as curvas P-Q são sempre `≥0` por construção, `guardFlow` só
+  precisa proteger o lado "fonte".
+
+**Parâmetros (`params.ts`):** flags `iabpEnabled`/`impellaEnabled`/
+`ecmoEnabled` são booleanas simples (não `ParamSpec` — UI usa checkbox),
+default `false` (inertes até o usuário ligar, mesmo princípio de
+`pthAmplitude` na Fase 3). `iabpVolumeMl`, `impellaQ0`/`impellaK`,
+`ecmoQ0`/`ecmoK` como `ParamSpec` normais.
+
+**UI (`ControlsPanel.tsx`):** fieldset "Suporte circulatório mecânico" —
+3 checkboxes + sliders condicionais (só aparecem com o dispositivo
+ligado, mesmo padrão do modo PEEP na Fase 3). Múltiplos dispositivos
+podem ficar ligados simultaneamente (ex.: Impella + IABP) — testado
+estável no topo das faixas dos 3 ao mesmo tempo.
+
+**Testes da Fase 6 (`devices.test.ts`):** IABP → ↑PAD; Impella → ↑PAM e
+↓EDV do VE (descarga ventricular) sob função comprometida; ECMO → ↑PAM
+substancial sob falência quase completa da bomba nativa; os 3 dispositivos
+simultâneos no topo de suas faixas → estável.
+
+**Simplificações declaradas (ver MODEL.md 4.5/`LIMITATIONS.md`):** curvas
+P-Q lineares didáticas, não a curva de nenhum fabricante específico;
+nenhuma interação hemodinâmica entre dispositivos além da soma direta de
+seus fluxos; a métrica `co` do painel continua nativa só (via valva
+aórtica) — não inclui o fluxo de Impella/ECMO.
+
 ## 8. Riscos e mitigação (desempenho no MacBook Air i5 dual-core)
 
 - **Risco:** RK4 a 0,2 ms de passo com 2 ciclos/s exige ~1,7M-4,2M passos/s conforme o
