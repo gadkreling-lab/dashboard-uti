@@ -448,12 +448,17 @@ export function drawPvLoop(
     ctx.stroke();
   }
 
-  // reta de Ea (elastância arterial efetiva) — só para o VE (MODEL.md 6)
+  // reta de Ea (elastância arterial efetiva) — só para o VE (MODEL.md 6).
+  // Cor/espessura recalibradas (achado investigando feedback do usuário: a
+  // reta original, #3d5a80 a 1,5px, tinha contraste baixo demais contra o
+  // fundo escuro do canvas para ser notada, mesmo desenhada corretamente
+  // todo frame) — `#6ea8dc` (mais clara) a 2px, ainda distinta das outras
+  // cores usadas no painel (loop, medida, ESPVR, EDPVR, fantasma).
   if (chamber === "VE" && cycleRange) {
     const eaPoints = computeEaLinePoints(ring, cycleRange, lookback);
     if (eaPoints && eaPoints.edv > eaPoints.esv) {
-      ctx.strokeStyle = "#3d5a80";
-      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = "#6ea8dc";
+      ctx.lineWidth = 2;
       ctx.setLineDash([2, 3]);
       ctx.beginPath();
       ctx.moveTo(toCanvasX(eaPoints.edv, vb, width), toCanvasY(0, vb, height));

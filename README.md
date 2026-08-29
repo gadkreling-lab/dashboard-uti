@@ -91,7 +91,11 @@ diagrama de Guyton (`guyton.ts`, MODEL.md D12) — curva de retorno venoso
 resolvida em forma fechada (circuito de bypass linear), estritamente
 decrescente, cruzando a curva de função cardíaca num ponto real dentro da
 faixa fisiológica de PVC e deslocando-se na direção certa sob
-venoconstrição.
+venoconstrição, e a recalibração da largura de suavização valvar
+(`VALVE_SMOOTH_MMHG`, MODEL.md D13) e do preset "Choque séptico" —
+achados investigando bugs relatados pelo usuário — mais uma segunda
+suíte de presets checando plausibilidade fisiológica (SV mínimo), não só
+estabilidade numérica.
 
 ## Estrutura do projeto
 

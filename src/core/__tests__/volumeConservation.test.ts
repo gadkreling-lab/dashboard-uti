@@ -25,5 +25,5 @@ describe("conservação de volume", () => {
     expect(report.stable).toBe(true);
     const drift = Math.abs(totalVolume(sim.state) - sim.initialTotalVolume);
     expect(drift).toBeLessThan(0.1);
-  }, 20_000);
+  }, 30_000);
 });

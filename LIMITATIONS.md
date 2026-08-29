@@ -97,6 +97,31 @@ original deste arquivo.
   perfusão sistêmica total é maior do que `co` sugere. Registrado como
   simplificação consciente (MODEL.md 4.5): uma métrica `co_total`
   separada ficaria para trabalho futuro.
+- **Nenhum reflexo barorreceptor/compensatório é modelado — `heartRate`,
+  `venousTone` etc. são entradas manuais do slider, não variáveis
+  controladas por realimentação.** Achado ao investigar um bug relatado
+  pelo usuário (PEEP alto "com a curva ficando negativa"): arrastar o
+  slider de PEEP (`peepLevel`, faixa 0-30 mmHg) bem acima do que qualquer
+  preset usa (o preset "Efeito de PEEP alto" usa 10) produz uma queda
+  **suave e monotônica** de pré-carga/DC conforme a pressão intratorácica
+  positiva dificulta progressivamente o retorno venoso — fisiologicamente
+  na direção certa, sem nenhum "salto"/instabilidade numérica até
+  PEEP≈25 (onde o detector de instabilidade, MODEL.md 5.3, corretamente
+  sinaliza divergência). O que o usuário viu: entre PEEP≈21 e ≈24, o
+  sistema já colapsou para um ventrículo quase vazio (EDV≈10-20 mL) e,
+  nesse regime degenerado, a pressão diastólica **transmural** (não a
+  medida — essa continua positiva, ≈PEEP) cruza para valores levemente
+  negativos (`-0,1` a `-0,0` mmHg) — sem nenhum paciente real com PEEP
+  fazendo reflexo compensatório algum, essa combinação (PEEP muito alto +
+  nenhuma taquicardia/venoconstrição reflexa para compensar, diferente dos
+  presets de choque que explicitamente adicionam essas duas) é o
+  esperado, não um artefato numérico. **Não corrigido** — é uma decisão de
+  produto em aberto: (a) estreitar a faixa do slider de PEEP para algo
+  clinicamente mais contido, (b) deixar como está (ferramenta didática
+  para explorar o extremo, com a ressalva de que não há reflexo
+  compensatório automático no modelo), ou (c) adicionar algum
+  acoplamento reflexo simples. Registrado aqui para decisão explícita, não
+  decidido unilateralmente.
 - **`λ` (rigidez EDPVR) é uma rigidez de câmara, não uma propriedade pura
   do músculo.** Glantz & Parmley (1978) mostram, com um modelo mecânico
   derivado de primeiros princípios, que a curva P-V diastólica muda com

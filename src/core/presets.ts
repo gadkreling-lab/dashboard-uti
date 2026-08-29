@@ -55,9 +55,20 @@ export const presets: Preset[] = [
     id: "septic-shock",
     label: "Choque séptico",
     note: "↓Rp e ↑svUnstressedBase (vasoplegia/venodilatação — mais volume pooling no leito não-estressado, ↓MSFP), depressão miocárdica variável (↓Ees_VE moderado), taquicardia compensatória.",
+    // `svUnstressedBase` recalibrado de 3400→2900 (achado numa investigação
+    // de bugs relatados pelo usuário): 3400 (isolado dos outros 3
+    // overrides) já colapsa o sistema para um equilíbrio patológico
+    // (SV≈2 mL, PAM≈1 mmHg — essencialmente ausência de débito, não
+    // "choque séptico") porque o volume total de sangue do modelo não tem
+    // margem para perder 700 mL de volume estressado de uma vez sem
+    // esvaziar quase toda a pré-carga. 2900 (+200 mL sobre o default de
+    // 2700, na mesma direção clínica de vasoplegia/pooling venoso)
+    // converge para PAM≈49/SV≈48mL/DC≈5,6L/min — hipotenso e taquicárdico
+    // (o padrão clássico de "warm shock"), mas ainda claramente perfundindo
+    // — ver `presets.test.ts` para a regressão.
     paramOverrides: {
       Rp: 0.45,
-      svUnstressedBase: 3400,
+      svUnstressedBase: 2900,
       Ees_VE: 1.6,
       heartRate: 115,
     },

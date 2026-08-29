@@ -27,7 +27,7 @@ export function PvLoopPanel({ canvasRef, title, showEa = false }: PvLoopPanelPro
         <span className="legend-item"><span className="swatch espvr" /> ESPVR</span>
         <span className="legend-item"><span className="swatch edpvr" /> EDPVR</span>
         {showEa && (
-          <span className="legend-item"><span className="swatch ea" /> Ea</span>
+          <span className="legend-item"><span className="swatch ea" /> Ea (elastância arterial efetiva)</span>
         )}
       </div>
     </section>

@@ -1470,7 +1470,7 @@ ajuste atual, não corrigido às cegas (ver `LIMITATIONS.md`).
 
 ---
 
-## 8. Resumo das decisões de modelagem com trade-off explícito (D1–D12)
+## 8. Resumo das decisões de modelagem com trade-off explícito (D1–D13)
 
 - **D1 — fator de conversão para dyn·s·cm⁻⁵ (revisado após feedback):** minha
   correção original estava incompleta — não é "1333, não 80", são **os dois, para
@@ -1632,6 +1632,42 @@ ajuste atual, não corrigido às cegas (ver `LIMITATIONS.md`).
     intacta — é uma projeção simplificada em 2 curvas de um sistema de
     dimensão maior, a mesma ressalva da literatura clássica sobre essa
     construção.
+- **D13 — largura de suavização das válvulas (`VALVE_SMOOTH_MMHG`)
+  recalibrada de 0,1 para 0,01 mmHg (Seção 2, `valves.ts`):** investigando
+  dois bugs relatados pelo usuário (loop "irregular" sob choque séptico;
+  reta de Ea aparentemente ausente), instrumentação direta revelou que,
+  mesmo no preset **default/normal** (sem nenhuma patologia), o gradiente
+  mitral verdadeiro passa por uma janela de ~200-300ms a cada batimento
+  (fim do relaxamento isovolumétrico/início do enchimento) em que `|ΔP|`
+  fica na casa de 0,1-0,5 mmHg — a MESMA ordem de grandeza da largura de
+  suavização original (introduzida na Fase 3 para o caso pericárdio/
+  tamponamento). Nessa janela o blend sigmoide fica longe de 0 ou 1 (não
+  "quase fechado" como deveria fisiologicamente), produzindo um fluxo
+  retrógrado espúrio de vários mL/s — visível como um "bico"/reentrância
+  no canto inferior do loop. Sob combinações mais extremas (taquicardia +
+  hipotensão) o mesmo mecanismo reabria espuriamente a válvula aórtica
+  durante a diástole.
+  - **Correção:** `0,01` (10× menor) — reduz o volume espúrio total numa
+    janela de ~800ms de ~0,8 mL para ~0,001 mL, testado; inerte para o
+    caso que motivou `0,1` (`closedLoopFase3.test.ts` permanece estável,
+    junto com toda a suíte). Não usei um valor ainda menor (`0,001`,
+    também testado estável) para manter margem da mesma "quina" que
+    motivou a suavização originalmente.
+  - **Achado relacionado, corrigido separadamente (`presets.ts`):** o
+    preset "Choque séptico" tinha `svUnstressedBase=3400` — testado
+    isoladamente (sem os outros 3 overrides do preset), esse valor sozinho
+    já colapsa o sistema para um equilíbrio numericamente estável mas
+    fisiologicamente degenerado (SV≈2 mL, PAM≈1 mmHg — sem NaN/volume
+    negativo, então invisível para `presets.test.ts` na época, que só
+    checava `report.stable`). Causa raiz diferente da suavização de
+    válvula: o volume total de sangue do modelo não tem margem para 700 mL
+    a mais de volume não-estressado de uma vez sem esvaziar quase toda a
+    pré-carga. Recalibrado para `2900` (mesma direção clínica, +200 mL
+    sobre o default) — converge para PAM≈49/SV≈48 mL/DC≈5,6 L/min (padrão
+    de "warm shock": hipotenso, taquicárdico, ainda claramente
+    perfundindo). `presets.test.ts` ganhou uma segunda suíte
+    ("plausibilidade fisiológica") que checa `SV > 15 mL` para todos os 18
+    presets, especificamente para pegar essa classe de bug no futuro.
 
 ---
 

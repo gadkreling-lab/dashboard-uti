@@ -312,11 +312,13 @@ export function ControlsPanel({ onChange, onBolus, initialParams }: ControlsPane
       <fieldset>
         <legend>Válvulas (lesões)</legend>
         <p className="fieldset-note">
-          Resistência direta alta → estenose. Resistência reversa baixa →
-          insuficiência (≈1000 = valva competente). Escala logarítmica.
+          "Direta" = resistência ao fluxo anterógrado (↑↑ = estenose).
+          "Reversa" = resistência ao fluxo retrógrado (↓↓ = insuficiência/
+          refluxo; ≈1000 = valva competente, sem refluxo relevante). Escala
+          logarítmica nos dois.
         </p>
         <Slider
-          label="Aórtica — direta"
+          label="Aórtica — direta (estenose)"
           value={aoFwd}
           min={aorticRForward.min}
           max={aorticRForward.max}
@@ -329,7 +331,7 @@ export function ControlsPanel({ onChange, onBolus, initialParams }: ControlsPane
           }}
         />
         <Slider
-          label="Aórtica — reversa"
+          label="Aórtica — reversa (insuficiência)"
           value={aoReg}
           min={aorticRRegurg.min}
           max={aorticRRegurg.max}
@@ -342,7 +344,7 @@ export function ControlsPanel({ onChange, onBolus, initialParams }: ControlsPane
           }}
         />
         <Slider
-          label="Mitral — direta"
+          label="Mitral — direta (estenose)"
           value={miFwd}
           min={mitralRForward.min}
           max={mitralRForward.max}
@@ -355,7 +357,7 @@ export function ControlsPanel({ onChange, onBolus, initialParams }: ControlsPane
           }}
         />
         <Slider
-          label="Mitral — reversa"
+          label="Mitral — reversa (insuficiência)"
           value={miReg}
           min={mitralRRegurg.min}
           max={mitralRRegurg.max}
@@ -368,7 +370,7 @@ export function ControlsPanel({ onChange, onBolus, initialParams }: ControlsPane
           }}
         />
         <Slider
-          label="Tricúspide — direta"
+          label="Tricúspide — direta (estenose)"
           value={triFwd}
           min={tricuspidRForward.min}
           max={tricuspidRForward.max}
@@ -381,7 +383,7 @@ export function ControlsPanel({ onChange, onBolus, initialParams }: ControlsPane
           }}
         />
         <Slider
-          label="Tricúspide — reversa"
+          label="Tricúspide — reversa (insuficiência)"
           value={triReg}
           min={tricuspidRRegurg.min}
           max={tricuspidRRegurg.max}
@@ -394,7 +396,7 @@ export function ControlsPanel({ onChange, onBolus, initialParams }: ControlsPane
           }}
         />
         <Slider
-          label="Pulmonar — direta"
+          label="Pulmonar — direta (estenose)"
           value={pulFwd}
           min={pulmonicRForward.min}
           max={pulmonicRForward.max}
@@ -407,7 +409,7 @@ export function ControlsPanel({ onChange, onBolus, initialParams }: ControlsPane
           }}
         />
         <Slider
-          label="Pulmonar — reversa"
+          label="Pulmonar — reversa (insuficiência)"
           value={pulReg}
           min={pulmonicRRegurg.min}
           max={pulmonicRRegurg.max}

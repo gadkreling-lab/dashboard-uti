@@ -21,10 +21,29 @@
  * desestabiliza o RK4 de passo fixo (investigado empiricamente: instável
  * mesmo variando `dt` numa faixa ampla e os parâmetros do pericárdio
  * isoladamente, ver nota de calibração em `params.ts`). `VALVE_SMOOTH_MMHG`
- * é a largura da transição — pequena o bastante (0,1 mmHg) para não mudar
- * o comportamento validado nas Fases 1/2 (gradientes normais ficam ordens
- * de grandeza acima disso), grande o bastante para remover o "canto" que
- * quebrava a integração.
+ * é a largura da transição.
+ *
+ * **Recalibrado de 0,1 para 0,01 mmHg** (achado numa investigação de
+ * bugs relatados pelo usuário): mesmo em condições NORMAIS (preset
+ * default, sem nenhuma patologia), o gradiente mitral verdadeiro passa
+ * por uma janela de ~200-300ms a cada batimento — bem no fim da
+ * relaxamento isovolumétrico / início do enchimento — em que `|ΔP|` fica
+ * na casa de 0,1-0,5 mmHg, a MESMA ordem de grandeza da largura de
+ * suavização original. Nessa janela, o blend fica longe de 0 ou 1 (não
+ * "quase fechado" como deveria estar fisiologicamente), produzindo um
+ * fluxo retrógrado espúrio de vários mL/s — grande o bastante para dar um
+ * "bico"/reentrância visível no canto inferior do loop, e sob combinações
+ * mais extremas de parâmetros (taquicardia + hipotensão, ex.: choque
+ * séptico) o mesmo mecanismo pôde reabrir espuriamente a válvula aórtica
+ * durante a diástole. `0,01` (10× menor) reduz o volume espúrio total
+ * numa janela de ~800ms de ~0,8 mL para ~0,001 mL (testado, ver nota de
+ * commit) — inerte para o caso que motivou `0,1` originalmente:
+ * `closedLoopFase3.test.ts` (tamponamento + tônus venoso extremos, PEEP=15
+ * a partir de estado recém-criado) permanece estável, assim como toda a
+ * suíte de 85 testes. Não usei um valor ainda menor (ex. `0,001`, também
+ * testado estável) para manter alguma margem de segurança da mesma
+ * "quina" que motivou a suavização em primeiro lugar — `0,01` já reduz o
+ * artefato em ~2 ordens de grandeza, o que é suficiente.
  *
  * Piso de resistência (`RESISTANCE_FLOOR_MMHG_S_PER_ML`, causa raiz da
  * fragilidade documentada em LIMITATIONS.md "Fragilidade numérica
@@ -56,7 +75,7 @@
 
 import type { mL_per_s, mmHg, mmHg_s_per_mL } from "./units.ts";
 
-const VALVE_SMOOTH_MMHG = 0.1;
+const VALVE_SMOOTH_MMHG = 0.01;
 const RESISTANCE_FLOOR_MMHG_S_PER_ML = 1e-4;
 
 /**
