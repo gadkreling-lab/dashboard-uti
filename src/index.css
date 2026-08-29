@@ -1,0 +1,385 @@
+:root {
+  --bg: #14161c;
+  --panel-bg: #1b1e27;
+  --text: #e7e6ea;
+  --text-dim: #9ca0ab;
+  --border: #2a2f3a;
+  --accent: #f2cc8f;
+  --danger-bg: #4a1f1f;
+  --danger-border: #7a2e2e;
+  --good: #81b29a;
+  --warn: #e9c46a;
+  --bad: #e07a5f;
+
+  font: 16px/1.45 system-ui, "Segoe UI", Roboto, sans-serif;
+  color-scheme: dark;
+  color: var(--text);
+  background: var(--bg);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  /* Explícito aqui, não só herdado de `:root` (achado investigando um bug
+     relatado pelo usuário: "muita coisa escrita escura, sem contraste com
+     o fundo"): quando publicado como artifact (claude.ai), o host injeta
+     seu próprio reset de tema claro por padrão ("off-white ground") antes
+     do nosso conteúdo — se esse reset define `color`/`background`
+     diretamente em `body` (não só em `:root`), qualquer texto nosso que
+     dependesse só da herança de `:root` (cabeçalhos, notas de fieldset,
+     texto de disclaimer — nenhum tinha `color` próprio) ficava com o
+     texto escuro do tema claro do host sobre o nosso fundo escuro.
+     Redeclarar aqui, diretamente em `body`, garante que nosso tema vence
+     independente do que o host define — mesmos valores de `:root`, sem
+     mudar nada visualmente fora do artifact. */
+  color: var(--text);
+  background: var(--bg);
+}
+
+#root {
+  min-height: 100svh;
+}
+
+.app {
+  max-width: 1440px;
+  margin: 0 auto;
+  padding: 16px 24px 32px;
+}
+
+.app-header h1 {
+  font-size: 22px;
+  margin: 0 0 4px;
+}
+
+.disclaimer {
+  color: var(--text-dim);
+  font-size: 13px;
+  margin: 0 0 16px;
+}
+
+.instability-banner {
+  background: var(--danger-bg);
+  border: 1px solid var(--danger-border);
+  border-radius: 8px;
+  padding: 12px 16px;
+  margin-bottom: 16px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.app-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(420px, 1fr)) 320px;
+  grid-template-rows: auto auto auto auto;
+  gap: 16px;
+}
+
+.presets-panel,
+.didactic-panel {
+  grid-column: 1 / -1;
+}
+
+.panel {
+  background: var(--panel-bg);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 16px;
+}
+
+.panel h2 {
+  font-size: 15px;
+  font-weight: 600;
+  margin: 0 0 10px;
+  color: var(--text-dim);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.controls-panel {
+  grid-row: span 2;
+}
+
+.pv-canvas,
+.traces-canvas {
+  width: 100%;
+  height: auto;
+  display: block;
+  background: #0f1116;
+  border-radius: 6px;
+}
+
+.legend {
+  display: flex;
+  gap: 16px;
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--text-dim);
+}
+
+.legend-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.swatch {
+  width: 12px;
+  height: 3px;
+  border-radius: 2px;
+  display: inline-block;
+}
+.swatch.loop {
+  background: #f2cc8f;
+}
+.swatch.measured {
+  background: repeating-linear-gradient(
+    90deg,
+    #9a8cc8 0px,
+    #9a8cc8 5px,
+    transparent 5px,
+    transparent 9px
+  );
+}
+.swatch.espvr {
+  background: #e07a5f;
+}
+.swatch.edpvr {
+  background: #81b29a;
+}
+.swatch.ea {
+  background: repeating-linear-gradient(
+    90deg,
+    #6ea8dc 0px,
+    #6ea8dc 2px,
+    transparent 2px,
+    transparent 5px
+  );
+}
+
+fieldset {
+  border: none;
+  border-top: 1px solid var(--border);
+  padding: 10px 0;
+  margin: 0 0 4px;
+}
+fieldset:first-of-type {
+  border-top: none;
+}
+
+legend {
+  font-size: 12px;
+  color: var(--text-dim);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  padding: 0;
+}
+
+.slider-row {
+  display: block;
+  margin: 10px 0;
+}
+
+.fieldset-note {
+  font-size: 12px;
+  color: var(--text-dim);
+  margin: 4px 0 10px;
+  line-height: 1.4;
+}
+
+.slider-label {
+  display: flex;
+  justify-content: space-between;
+  font-size: 13px;
+  margin-bottom: 4px;
+}
+
+.slider-value {
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+
+input[type="range"] {
+  width: 100%;
+}
+
+/* `<select>`/`<option>` explícitos pela mesma razão do `body` acima
+   (nota ali) — controles de formulário nativos são especialmente
+   sensíveis a um `color-scheme` de host conflitante, já que o navegador
+   decide a paleta do popup nativo a partir dele. */
+select {
+  background: var(--panel-bg);
+  border: 1px solid var(--border);
+  color: var(--text);
+  border-radius: 6px;
+  padding: 6px 10px;
+  font-size: 13px;
+}
+select option {
+  background: var(--panel-bg);
+  color: var(--text);
+}
+
+button {
+  background: var(--panel-bg);
+  border: 1px solid var(--border);
+  color: var(--text);
+  border-radius: 6px;
+  padding: 8px 14px;
+  cursor: pointer;
+  font-size: 13px;
+}
+button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+button:hover {
+  border-color: var(--accent);
+}
+
+.metrics-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px 16px;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+.metric-label {
+  color: var(--text-dim);
+  margin-right: 6px;
+}
+
+/* Faixas semânticas (Fase 6+: EF/DC/Ea-Ees) — ver metricBands.ts para os
+   limiares e a fonte de cada um. Cor separada do --accent (usado em
+   sliders/destaques neutros) para não confundir "isto está fora da faixa
+   normal" com "isto é um valor em foco". */
+.metric-normal {
+  color: var(--good);
+}
+.metric-borderline {
+  color: var(--warn);
+}
+.metric-abnormal {
+  color: var(--bad);
+  font-weight: 600;
+}
+
+.perf-counters {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+  color: var(--text-dim);
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 1100px) {
+  .app-grid {
+    grid-template-columns: 1fr;
+  }
+  .controls-panel {
+    grid-row: auto;
+  }
+}
+
+/* Fase 5 — ferramentas didáticas */
+
+.didactic-group {
+  margin: 0 0 14px;
+}
+.didactic-group:last-child {
+  margin-bottom: 0;
+}
+
+.didactic-group-label {
+  display: block;
+  font-size: 12px;
+  color: var(--text-dim);
+  margin-bottom: 6px;
+}
+
+.didactic-buttons {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.didactic-checkbox {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.tour-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(10, 11, 14, 0.7);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 100;
+  padding: 16px;
+}
+
+.tour-modal {
+  background: var(--panel-bg);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 20px 24px;
+  max-width: 480px;
+  width: 100%;
+}
+
+.tour-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+
+.tour-step-count {
+  font-size: 12px;
+  color: var(--text-dim);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.tour-close {
+  background: transparent;
+  border: none;
+  color: var(--text-dim);
+  font-size: 16px;
+  cursor: pointer;
+  padding: 2px 6px;
+}
+.tour-close:hover {
+  color: var(--text);
+  border-color: transparent;
+}
+
+.tour-modal h3 {
+  margin: 0 0 8px;
+  font-size: 17px;
+}
+
+.tour-modal p {
+  margin: 0 0 16px;
+  color: var(--text);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.tour-footer {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
