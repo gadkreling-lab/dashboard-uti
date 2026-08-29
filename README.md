@@ -99,7 +99,11 @@ venoconstrição, e a recalibração da largura de suavização valvar
 (`VALVE_SMOOTH_MMHG`, MODEL.md D13) e do preset "Choque séptico" —
 achados investigando bugs relatados pelo usuário — mais uma segunda
 suíte de presets checando plausibilidade fisiológica (SV mínimo), não só
-estabilidade numérica.
+estabilidade numérica, e a correção de causa raiz do ESV (MODEL.md D14)
+— fim VERDADEIRO da sístole via cruzamento de pressão na valva de saída,
+não mais o mínimo global de volume do ciclo, que sob lesão regurgitante
+severa marcava um ponto tardio demais e inflava EF/DC de forma
+implausível.
 
 ## Estrutura do projeto
 

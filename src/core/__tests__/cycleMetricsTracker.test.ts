@@ -42,6 +42,7 @@ describe("CycleMetricsTracker", () => {
         q.pAo,
         params.heartRate,
         sim.state[IDX_V_VD],
+        q.pVd,
         q.pPa,
         q.pSv,
         q.pPv,

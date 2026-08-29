@@ -23,6 +23,20 @@
 
 body {
   margin: 0;
+  /* Explícito aqui, não só herdado de `:root` (achado investigando um bug
+     relatado pelo usuário: "muita coisa escrita escura, sem contraste com
+     o fundo"): quando publicado como artifact (claude.ai), o host injeta
+     seu próprio reset de tema claro por padrão ("off-white ground") antes
+     do nosso conteúdo — se esse reset define `color`/`background`
+     diretamente em `body` (não só em `:root`), qualquer texto nosso que
+     dependesse só da herança de `:root` (cabeçalhos, notas de fieldset,
+     texto de disclaimer — nenhum tinha `color` próprio) ficava com o
+     texto escuro do tema claro do host sobre o nosso fundo escuro.
+     Redeclarar aqui, diretamente em `body`, garante que nosso tema vence
+     independente do que o host define — mesmos valores de `:root`, sem
+     mudar nada visualmente fora do artifact. */
+  color: var(--text);
+  background: var(--bg);
 }
 
 #root {
@@ -191,6 +205,23 @@ legend {
 
 input[type="range"] {
   width: 100%;
+}
+
+/* `<select>`/`<option>` explícitos pela mesma razão do `body` acima
+   (nota ali) — controles de formulário nativos são especialmente
+   sensíveis a um `color-scheme` de host conflitante, já que o navegador
+   decide a paleta do popup nativo a partir dele. */
+select {
+  background: var(--panel-bg);
+  border: 1px solid var(--border);
+  color: var(--text);
+  border-radius: 6px;
+  padding: 6px 10px;
+  font-size: 13px;
+}
+select option {
+  background: var(--panel-bg);
+  color: var(--text);
 }
 
 button {

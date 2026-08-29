@@ -1470,7 +1470,7 @@ ajuste atual, não corrigido às cegas (ver `LIMITATIONS.md`).
 
 ---
 
-## 8. Resumo das decisões de modelagem com trade-off explícito (D1–D13)
+## 8. Resumo das decisões de modelagem com trade-off explícito (D1–D14)
 
 - **D1 — fator de conversão para dyn·s·cm⁻⁵ (revisado após feedback):** minha
   correção original estava incompleta — não é "1333, não 80", são **os dois, para
@@ -1668,6 +1668,41 @@ ajuste atual, não corrigido às cegas (ver `LIMITATIONS.md`).
     perfundindo). `presets.test.ts` ganhou uma segunda suíte
     ("plausibilidade fisiológica") que checa `SV > 15 mL` para todos os 18
     presets, especificamente para pegar essa classe de bug no futuro.
+- **D14 — ESV = fim VERDADEIRO da sístole (fechamento da valva de saída),
+  não o mínimo global de volume do ciclo (`core/metrics.ts#findTrueEndSystoleIdx`,
+  aplicado em `computeBeatMetrics`, `updateCycleMetricsTracker`,
+  `tauWeiss` e na reta de Ea em `canvasPvLoop.ts`):** achado direto do
+  usuário testando "Insuficiência mitral aguda" — a reta de Ea "sumida" e
+  EF/DC implausíveis (93%/18,9 L/min). Causa raiz: `esv = minOf(vVe)`
+  (mínimo global) é equivalente ao fim da ejeção **só** para uma valva
+  competente — sob refluxo severo (`mitralRRegurg`/`aorticRRegurg`
+  baixos), o vazamento continua drenando a câmara bem depois do
+  fechamento da valva de saída, e o mínimo global acaba marcando um ponto
+  bem mais tardio, de pressão quase nula (ESV≈13 mL em vez dos ≈64 mL
+  reais). `valveLesions.test.ts` já documentava essa ressalva desde a
+  Fase 4 (`findAorticValveWindow`, só ali) — nunca tinha sido propagada
+  para o código de produção que o usuário via de fato.
+  - **Correção:** `findTrueEndSystoleIdx` generaliza o mesmo algoritmo do
+    teste (a partir do fim da diástole, acha a primeira amostra em que a
+    câmara "abre" — `pChamber ≥ pDownstream` — depois a primeira em que
+    "fecha" de novo) para as duas câmaras (aórtica para o VE, pulmonar
+    para o VD), com fallback pro mínimo global se a valva nunca "abrir"
+    (não deveria acontecer em regime normal). Versão streaming
+    (`updateCycleMetricsTracker`) implementa a mesma lógica em O(1) por
+    amostra (2 booleanos + o valor travado por câmara, rearmados a cada
+    novo máximo de volume) — exigiu adicionar `pVd` como parâmetro novo
+    (só faltava esse, o resto das pressões já era recebido).
+  - **Inerte para valvas competentes:** para o preset default e a maioria
+    dos outros, os dois métodos coincidem a menos de ~0,001 mL — só
+    `steadyStateNormal.test.ts` sentiu (EF caiu de exatamente 0,55 para
+    0,549994, cruzando um limite que já vivia exatamente na borda; ver
+    nota no próprio teste). `presets.test.ts`/`valveLesions.test.ts`/
+    `analyticalValidation.test.ts` continuam passando sem ajuste.
+  - **Validado:** "Insuficiência mitral aguda" recalculado — ESV 13→64 mL,
+    EF 93%→68%, DC 18,9→13,8 L/min (ainda elevado, esperado — SV do loop
+    inclui o volume regurgitante, ressalva já documentada em
+    `LIMITATIONS.md`), Ea passa a ser um número real em vez de quase-zero,
+    e a reta de Ea volta a ficar visível no painel.
 
 ---
 

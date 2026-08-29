@@ -196,17 +196,45 @@ function computeEaLinePoints(
   lookbackSamples: number,
 ): EaLinePoints | null {
   let edv = -Infinity;
-  let esv = Infinity;
+  // Fim VERDADEIRO da sístole (fechamento da valva aórtica), não o
+  // mínimo global de volume do ciclo — mesma correção e mesma nota
+  // completa de `findTrueEndSystoleIdx` em `core/metrics.ts`. Sem isso, a
+  // reta de Ea ficava praticamente invisível (achatada perto de p=0 nos
+  // dois extremos) sob lesões regurgitantes severas, onde o refluxo
+  // continua drenando o VE bem depois do fim real da ejeção.
+  let esOpen = false;
+  let esClose = false;
+  let trueEsv = Infinity;
   let pesTrue = 0;
+  // fallback: mínimo global, só usado se a valva nunca "fechar" segundo o
+  // critério acima dentro da janela (não deveria acontecer em regime normal).
+  let fallbackEsv = Infinity;
+  let fallbackPesTrue = 0;
   ring.forEachInTimeRange(cycleRange.tStart, cycleRange.tEnd, lookbackSamples, (s) => {
-    if (s.vVe > edv) edv = s.vVe;
-    if (s.vVe < esv) {
-      esv = s.vVe;
-      pesTrue = s.pVe;
+    if (s.vVe > edv) {
+      edv = s.vVe;
+      esOpen = false;
+      esClose = false;
+    }
+    if (!esClose) {
+      if (!esOpen) {
+        if (s.pVe >= s.pAo) esOpen = true;
+      } else if (s.pVe < s.pAo) {
+        esClose = true;
+        trueEsv = s.vVe;
+        pesTrue = s.pVe;
+      }
+    }
+    if (s.vVe < fallbackEsv) {
+      fallbackEsv = s.vVe;
+      fallbackPesTrue = s.pVe;
     }
   });
-  if (!Number.isFinite(edv) || !Number.isFinite(esv)) return null;
-  return { edv, esv, pesTrue };
+  if (!Number.isFinite(edv)) return null;
+  const esv = esClose ? trueEsv : fallbackEsv;
+  const finalPesTrue = esClose ? pesTrue : fallbackPesTrue;
+  if (!Number.isFinite(esv)) return null;
+  return { edv, esv, pesTrue: finalPesTrue };
 }
 
 export interface LoopSnapshot {

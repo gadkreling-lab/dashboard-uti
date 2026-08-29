@@ -78,6 +78,22 @@ original deste arquivo.
 
 ## Simplificações deliberadas do formalismo (relevantes em qualquer fase)
 
+- **SV/DC do painel de métricas, sob lesão regurgitante (MR/AR), é o SV
+  *total* do loop (EDV−ESV), não o SV *anterógrado efetivo*.** Corrigida
+  a causa raiz do ESV em si (ver MODEL.md decisão D14 — `esv` agora usa o
+  fim verdadeiro da sístole, fechamento da valva de saída, não mais o
+  mínimo global de volume do ciclo, que sob refluxo severo marcava um
+  ponto bem mais tardio e produzia EF/DC visivelmente implausíveis:
+  93%/18,9 L/min sob "Insuficiência mitral aguda" antes da correção,
+  68%/13,8 L/min depois). O que **continua** sendo uma simplificação
+  consciente, não um bug: `EDV−ESV` é o volume total que o VE ejeta a
+  cada batimento, parte pela valva aórtica (efetivo, perfunde o corpo) e
+  parte de volta pela valva regurgitante (não perfunde nada) — o modelo
+  não separa as duas frações, então DC continua **superestimando** a
+  perfusão sistêmica real sob MR/AR severas. Uma métrica `co_forward`
+  separada (medindo só o fluxo através da valva de saída competente)
+  ficaria para trabalho futuro — mesmo padrão já registrado para o `co`
+  não incluir o fluxo de Impella/ECMO (Fase 6, abaixo).
 - **Suporte circulatório mecânico (Fase 6) usa curvas P-Q lineares
   didáticas, não a curva de nenhum fabricante específico.** `Q = max(0,
   Q0 − k·ΔP)` (MODEL.md 4.5) captura a assinatura qualitativa certa

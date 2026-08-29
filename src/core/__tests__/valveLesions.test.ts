@@ -26,6 +26,21 @@
  * atingido logo após a ejeção — um artefato numérico pequeno, mas grande o
  * bastante para confundir `argmin` puro. O fechamento da valva aórtica
  * (P_VE cruza abaixo de P_ao) é o marcador robusto de fim de sístole.
+ *
+ * **Nota (achada investigando um bug relatado pelo usuário):** essa
+ * ressalva ficou só aqui por várias sessões — nunca tinha sido propagada
+ * para o código de produção (`computeBeatMetrics`, `updateCycleMetricsTracker`,
+ * a reta de Ea em `canvasPvLoop.ts`), que continuava usando o mínimo
+ * global. Sob lesão LEVE o suficiente (`mitralRRegurg=0.08`/`aorticRRegurg=0.1`,
+ * os valores usados aqui) a diferença nunca ficou grande o bastante para
+ * ser notada visualmente — só sob a lesão mais severa do preset real da
+ * UI (`mitralRRegurg=0.1`) o volume continuava caindo bem além do fim
+ * real da ejeção, o suficiente para quebrar a reta de Ea e inflar EF/DC.
+ * `core/metrics.ts#findTrueEndSystoleIdx` agora implementa a mesma lógica
+ * usada aqui, como código de produção — este arquivo mantém sua própria
+ * cópia local (`findAorticValveWindow`, abaixo) porque também precisa do
+ * índice de ABERTURA da valva (`aoOpenIdx`, para o gradiente de ejeção),
+ * que a versão de produção não expõe.
  */
 
 import { describe, expect, it } from "vitest";

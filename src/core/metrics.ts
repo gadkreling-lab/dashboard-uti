@@ -160,6 +160,60 @@ function argminOf(arr: Float64Array): number {
 }
 
 /**
+ * Índice do fim VERDADEIRO da sístole (fechamento da valva de saída —
+ * aórtica para o VE, pulmonar para o VD) — não o mínimo global de volume
+ * do ciclo. Achado investigando um bug relatado pelo usuário (reta de Ea
+ * "sumida" e EF implausível sob "Insuficiência mitral aguda"): sob lesão
+ * regurgitante severa (`mitralRRegurg`/`aorticRRegurg` baixos), o volume
+ * continua caindo bem depois do fechamento da valva de saída, enquanto o
+ * refluxo continua drenando a câmara — o mínimo global de volume do ciclo
+ * então marca um ponto tardio, de baixíssima pressão, não o verdadeiro
+ * "fim da sístole" (ponto de elastância máxima, canto superior-esquerdo
+ * do loop). `valveLesions.test.ts` já documentava essa ressalva desde a
+ * Fase 4 (`findAorticValveWindow`, usado só ali) — nunca tinha sido
+ * propagada para o código de produção que o usuário realmente vê
+ * (`computeBeatMetrics`, `updateCycleMetricsTracker`, a reta de Ea em
+ * `canvasPvLoop.ts`). Mesmo algoritmo generalizado para as duas câmaras:
+ * a partir do fim da diástole (volume máximo), acha a primeira amostra
+ * em que a câmara "abre" (`pChamber ≥ pDownstream`), depois a primeira
+ * em que "fecha" de novo (`pChamber < pDownstream`) — esse é o fim
+ * verdadeiro da sístole. Cai de volta no mínimo global se a valva nunca
+ * "abrir" segundo esse critério (não deveria acontecer em regime normal,
+ * mas defensivo contra um ciclo degenerado).
+ *
+ * Para valvas competentes (a maioria dos presets), o mínimo global já
+ * coincide com esse ponto — a diferença só aparece sob refluxo severo, o
+ * que mantém essa correção inerte para os presets já validados.
+ */
+export function findTrueEndSystoleIdx(
+  volume: Float64Array,
+  pChamber: Float64Array,
+  pDownstream: Float64Array,
+): number {
+  const n = volume.length;
+  const edIdx = argmaxOf(volume);
+  let openIdx = -1;
+  for (let k = 1; k < n; k++) {
+    const idx = (edIdx + k) % n;
+    if (pChamber[idx] >= pDownstream[idx]) {
+      openIdx = idx;
+      break;
+    }
+  }
+  if (openIdx === -1) return argminOf(volume);
+  let closeIdx = -1;
+  for (let k = 1; k < n; k++) {
+    const idx = (openIdx + k) % n;
+    if (pChamber[idx] < pDownstream[idx]) {
+      closeIdx = idx;
+      break;
+    }
+  }
+  if (closeIdx === -1) return argminOf(volume);
+  return closeIdx;
+}
+
+/**
  * Área do polígono da alça P-V pela fórmula do shoelace (mmHg·mL) — ver
  * nota no topo do arquivo. Exportada (além de usada internamente por
  * `computeBeatMetrics`) para validação direta contra casos sintéticos
@@ -252,7 +306,7 @@ const WEISS_VOL_EPS_ML = 0.5;
 export function tauWeiss(samples: BeatSamples): number {
   const n = samples.t.length;
   if (n < 3) return Number.NaN;
-  const esvIdx = argminOf(samples.vVe);
+  const esvIdx = findTrueEndSystoleIdx(samples.vVe, samples.pVe, samples.pAo);
   const esv = samples.vVe[esvIdx];
 
   let endOffset = -1;
@@ -291,7 +345,8 @@ export function computeBeatMetrics(
   pvaParams: PvaParams,
 ): BeatMetrics {
   const edv = maxOf(samples.vVe);
-  const esv = minOf(samples.vVe);
+  const esIdx = findTrueEndSystoleIdx(samples.vVe, samples.pVe, samples.pAo);
+  const esv = samples.vVe[esIdx];
   const sv = edv - esv;
   const ef = sv / edv;
   const co = (sv * heartRate) / 1000; // mL/batimento × bpm / 1000 = L/min
@@ -310,7 +365,7 @@ export function computeBeatMetrics(
   }
 
   const edvVd = maxOf(samples.vVd);
-  const esvVd = minOf(samples.vVd);
+  const esvVd = samples.vVd[findTrueEndSystoleIdx(samples.vVd, samples.pVd, samples.pPa)];
   const svVd = edvVd - esvVd;
   const efVd = svVd / edvVd;
   const coVd = (svVd * heartRate) / 1000;
@@ -333,8 +388,7 @@ export function computeBeatMetrics(
   const pva = sw + pe;
   const mvo2 = pvaParams.mvo2A * pva + pvaParams.mvo2B;
   const efficiency = pva > 0 ? sw / pva : Number.NaN;
-  const esIdx = argminOf(samples.vVe);
-  const pesTrue = samples.pVe[esIdx];
+  const pesTrue = samples.pVe[esIdx]; // mesmo índice de fim de sístole já usado para `esv` acima
   const ea = effectiveArterialElastance(pesTrue, sv);
   const eaOverEes = pvaParams.Ees_VE > 0 ? ea / pvaParams.Ees_VE : Number.NaN;
   const tau = tauWeiss(samples);
@@ -424,9 +478,21 @@ export interface CycleMetricsTracker {
   prevVVeCycle: number;
   prevPVeCycle: number;
   shoelaceSum: number;
-  // "es" = valor de pVe no instante em que vVe atinge seu mínimo do ciclo
-  // corrente (fim da sístole) — para Ea (Pes verdadeiro, não a PAS-proxy).
+  // Fim VERDADEIRO da sístole (fechamento da valva de saída — aórtica
+  // para o VE, pulmonar para o VD), não o mínimo global de volume do
+  // ciclo (`minVVe`/`minVVd`, mantidos como fallback abaixo) — mesma
+  // correção de `findTrueEndSystoleIdx` (ver a nota lá), versão O(1) por
+  // amostra: `esOpenVe`/`esCloseVe` rearmam a cada novo máximo de volume
+  // (fim da diástole) e travam ao detectar a valva "abrindo" e depois
+  // "fechando" de novo. `esPVe` = Pes verdadeiro nesse instante (Ea usa
+  // isso, não uma PAS-proxy).
+  esOpenVe: boolean;
+  esCloseVe: boolean;
+  trueEsv: number;
   esPVe: number;
+  esOpenVd: boolean;
+  esCloseVd: boolean;
+  trueEsvVd: number;
   // Janela de regressão do τ de Weiss (simplificação streaming: começa no
   // pico de pVe do ciclo — detectável em tempo real — em vez do volume
   // mínimo, o que inclui parte da ejeção tardia além do relaxamento
@@ -476,7 +542,13 @@ export function createCycleMetricsTracker(): CycleMetricsTracker {
     prevVVeCycle: Number.NaN,
     prevPVeCycle: Number.NaN,
     shoelaceSum: 0,
+    esOpenVe: false,
+    esCloseVe: false,
+    trueEsv: Number.NaN,
     esPVe: Number.NaN,
+    esOpenVd: false,
+    esCloseVd: false,
+    trueEsvVd: Number.NaN,
     maxPVeCycle: -Infinity,
     relaxActive: false,
     relaxSumT: 0,
@@ -505,6 +577,7 @@ export function updateCycleMetricsTracker(
   pAo: mmHg,
   heartRate: number,
   vVd: mL,
+  pVd: mmHg,
   pPa: mmHg,
   pSv: mmHg,
   pPv: mmHg,
@@ -517,12 +590,18 @@ export function updateCycleMetricsTracker(
   if (tr.cycleIndex === -1) {
     tr.cycleIndex = cycleIndex;
   } else if (cycleIndex !== tr.cycleIndex) {
-    // Fronteira de ciclo cruzada: fecha o batimento anterior.
+    // Fronteira de ciclo cruzada: fecha o batimento anterior. `esv`/`esvVd`
+    // preferem o fim VERDADEIRO da sístole (fechamento da valva de saída,
+    // `esCloseVe`/`esCloseVd`) sobre o mínimo global de volume do ciclo
+    // (`minVVe`/`minVVd`) — ver a nota completa em `findTrueEndSystoleIdx`.
+    // O mínimo global só entra como fallback se a valva nunca "fechar"
+    // segundo esse critério dentro do ciclo (não deveria acontecer em
+    // regime normal).
     const edv = tr.maxVVe;
-    const esv = tr.minVVe;
+    const esv = tr.esCloseVe ? tr.trueEsv : tr.minVVe;
     const sv = edv - esv;
     const edvVd = tr.maxVVd;
-    const esvVd = tr.minVVd;
+    const esvVd = tr.esCloseVd ? tr.trueEsvVd : tr.minVVd;
     const svVd = edvVd - esvVd;
 
     // Fecha o polígono do shoelace ligando a última amostra do ciclo à
@@ -598,7 +677,13 @@ export function updateCycleMetricsTracker(
     tr.countPAd = 0;
     tr.hasCycleFirst = false;
     tr.shoelaceSum = 0;
+    tr.esOpenVe = false;
+    tr.esCloseVe = false;
+    tr.trueEsv = Number.NaN;
     tr.esPVe = Number.NaN;
+    tr.esOpenVd = false;
+    tr.esCloseVd = false;
+    tr.trueEsvVd = Number.NaN;
     tr.maxPVeCycle = -Infinity;
     tr.relaxActive = false;
     tr.relaxSumT = 0;
@@ -613,17 +698,40 @@ export function updateCycleMetricsTracker(
     tr.maxVVe = vVe;
     tr.edpVeTransmural = pVe;
     tr.edpVeMeasured = pVeMeasured;
+    // Novo máximo de volume = ainda no fim da diástole (ou antes) — rearma
+    // a detecção de abertura/fechamento da valva aórtica para o ciclo
+    // corrente (ver nota em `findTrueEndSystoleIdx`).
+    tr.esOpenVe = false;
+    tr.esCloseVe = false;
   }
-  if (vVe < tr.minVVe) {
-    tr.minVVe = vVe;
-    tr.esPVe = pVe;
+  if (!tr.esCloseVe) {
+    if (!tr.esOpenVe) {
+      if (pVe >= pAo) tr.esOpenVe = true;
+    } else if (pVe < pAo) {
+      tr.esCloseVe = true;
+      tr.trueEsv = vVe;
+      tr.esPVe = pVe;
+    }
   }
+  if (vVe < tr.minVVe) tr.minVVe = vVe;
   if (pAo > tr.maxPAo) tr.maxPAo = pAo;
   if (pAo < tr.minPAo) tr.minPAo = pAo;
   tr.sumPAo += pAo;
   tr.countPAo += 1;
 
-  if (vVd > tr.maxVVd) tr.maxVVd = vVd;
+  if (vVd > tr.maxVVd) {
+    tr.maxVVd = vVd;
+    tr.esOpenVd = false;
+    tr.esCloseVd = false;
+  }
+  if (!tr.esCloseVd) {
+    if (!tr.esOpenVd) {
+      if (pVd >= pPa) tr.esOpenVd = true;
+    } else if (pVd < pPa) {
+      tr.esCloseVd = true;
+      tr.trueEsvVd = vVd;
+    }
+  }
   if (vVd < tr.minVVd) tr.minVVd = vVd;
   if (pPa > tr.maxPPa) tr.maxPPa = pPa;
   if (pPa < tr.minPPa) tr.minPPa = pPa;
