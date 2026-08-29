@@ -1715,32 +1715,48 @@ ajuste atual, não corrigido às cegas (ver `LIMITATIONS.md`).
   (diferença ≈1 mL) mas o percurso no meio é de ~52 mL. Corrigido medindo
   a EXCURSÃO (`max-min` de todas as amostras na janela, não só as pontas)
   — `windowExcursion()` — e trocando o rótulo para "Contração (refluxo
-  mitral)"/"Relaxamento (refluxo aórtico)" quando a excursão passa de
+  mitral)"/"Relaxamento (refluxo mitral)" quando a excursão passa de
   2 mL (bem acima do resíduo numérico de uma valva competente, ~1 mL de
   referência usado em `valveLesions.test.ts`/`metrics.ts`).
-  - **Assimetria conhecida entre os dois lados, documentada e não
-    corrigida:** o lado da contração (`aoOpenIdx`, cruzamento de pressão
-    `pVe>=pAo`) relabela de forma confiável sob insuficiência mitral. O
-    lado do relaxamento não tem esse privilégio — `mitralOpenIdx` (fim da
-    janela de IVR) é detectado por um limiar de VOLUME (`vs[i]>esv+1`),
-    porque o ring buffer não publica a pressão atrial esquerda (só
-    `pAo`/`pVd`, ver comentário no topo da função) para fazer o mesmo
-    cruzamento de pressão do outro lado. Sob insuficiência aórtica o
-    volume sobe de forma suave e contínua a partir do fechamento aórtico
-    (verificado por inspeção direta da trajetória amostra-a-amostra —
-    sem platô), então a janela sempre se fecha assim que acumula ~1 mL de
-    subida — por construção, a excursão medida nunca passa muito de ~1 mL,
-    mesmo em graus de refluxo bem mais severos que o do preset de UI
-    (testado até `aorticRRegurg=0,1`, o mesmo valor "severo" usado em
-    `valveLesions.test.ts`). Ou seja: hoje o rótulo "Relaxamento (refluxo
-    aórtico)" na prática nunca dispara sozinho por insuficiência aórtica —
-    corrigir isso propriamente exigiria publicar a pressão atrial esquerda
+  - **Achado intermediário corrigido antes de publicar:** a primeira
+    versão rotulava o lado do relaxamento como "(refluxo aórtico)" (nome
+    da fase → nome da valva "óbvio"). Verificação visual (Playwright,
+    screenshot do preset "Insuficiência mitral aguda" — MR pura, valva
+    aórtica competente) mostrou esse rótulo dispando ali mesmo assim, o
+    que é logicamente impossível se a causa fosse aórtica. Investigação:
+    o MESMO vazamento retrógrado mitral (VE→AE) não é "gated" pelo
+    fechamento da valva aórtica — continua ativo enquanto `pVe` exceder
+    `pAe`, o que abrange tanto a janela de IVC (`pVe` subindo até `pAo`)
+    quanto o início da janela nominal de "IVR" (`pVe` ainda alta logo após
+    o fechamento aórtico, antes de cair abaixo de `pAe`). Testado
+    isoladamente: insuficiência aórtica PURA (`aorticRRegurg` de 0,15 até
+    quase refluxo livre, 0,01) nunca relabela nenhuma das duas janelas;
+    insuficiência mitral PURA relabela sempre as DUAS. Ou seja, neste
+    modelo a perda de caráter isovolumétrico em qualquer uma das janelas
+    só é causada, na prática, pela valva mitral — corrigido trocando o
+    rótulo do lado do relaxamento para "(refluxo mitral)" também.
+  - **Assimetria estrutural conhecida do lado aórtico, documentada e não
+    corrigida:** por que insuficiência aórtica isolada nunca relabela,
+    mesmo severa — o lado da contração (`aoOpenIdx`, cruzamento de pressão
+    `pVe>=pAo`) não tem como ser afetado por refluxo aórtico (o gradiente
+    de pressão aponta na direção errada durante essa janela). O lado do
+    relaxamento tecnicamente poderia ser afetado (refluxo aórtico
+    VE←aorta ativo enquanto `pAo>pVe` logo após o fechamento), mas
+    `mitralOpenIdx` (fim da janela nominal de "IVR") é detectado por um
+    limiar de VOLUME (`vs[i]>esv+1`), porque o ring buffer não publica a
+    pressão atrial esquerda (só `pAo`/`pVd`, ver comentário no topo da
+    função) para fazer o mesmo cruzamento de pressão do outro lado. Sob
+    insuficiência aórtica o volume sobe de forma suave e contínua a partir
+    do fechamento aórtico (verificado por inspeção direta da trajetória
+    amostra-a-amostra — sem platô), então a janela sempre se fecha assim
+    que acumula ~1 mL de subida — por construção, a excursão medida nunca
+    passa muito de ~1 mL, não importa quão severo seja o refluxo aórtico.
+    Corrigir isso propriamente exigiria publicar a pressão atrial esquerda
     no protocolo do worker/ring buffer para detectar a abertura mitral por
     cruzamento de pressão, fora do escopo desta correção (ver
-    `LIMITATIONS.md`). O ramo condicional foi mantido mesmo assim (não é
-    código morto — evita reintroduzir o mesmo bug se a heurística de
-    `mitralOpenIdx` mudar no futuro). Regressão em
-    `render/__tests__/canvasPvLoop.test.ts`.
+    `LIMITATIONS.md`). Regressão em `render/__tests__/canvasPvLoop.test.ts`
+    (cobre MR pura relabelando as duas janelas e AR pura não relabelando
+    nenhuma).
 - **D16 — Recalibração do preset "Choque cardiogênico"
   (`core/presets.ts`):** achado direto do usuário — o preset produzia
   PAS/PAD/PAM=182/72/123 mmHg (faixa HIPERTENSIVA) e DC=7,1 L/min

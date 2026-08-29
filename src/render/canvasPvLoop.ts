@@ -351,35 +351,39 @@ export function computeVePhaseLandmarks(
   const mitralOpenIdx = firstAfter(aoCloseIdx, (i) => vs[i] > esv + 1);
   if (mitralOpenIdx === -1) return [];
 
-  // Um refluxo valvar severo o bastante pode abolir a fase isovolumétrica
-  // correspondente (insuficiência mitral → sem contração isovolumétrica;
-  // insuficiência aórtica → sem relaxamento isovolumétrico, MODEL.md 2.1/
-  // `valveLesions.test.ts`) — nesse caso, rotular o trecho de "isovolumétrica/o"
-  // é enganoso: o volume não fica constante ali, o próprio refluxo o
+  // Um refluxo mitral severo o bastante pode abolir a fase isovolumétrica
+  // correspondente — nesse caso, rotular o trecho de "isovolumétrica/o" é
+  // enganoso: o volume não fica constante ali, o próprio refluxo o
   // movimenta continuamente. Rótulo cai para só "Contração"/"Relaxamento"
   // quando a excursão de volume na janela passa de um limiar bem acima do
   // ruído numérico residual de uma valva competente (~1 mL de referência,
   // o mesmo usado em `valveLesions.test.ts`/`metrics.ts`).
   //
-  // **Assimetria conhecida (documentada, não é regressão):** na prática, o
-  // ramo "Relaxamento (refluxo aórtico)" abaixo raramente ou nunca dispara
-  // com a heurística atual de `mitralOpenIdx`, mesmo sob IAo muito severa.
-  // Isso porque `mitralOpenIdx` é definido por um limiar de VOLUME
-  // (`vs[i] > esv + 1`) — sob refluxo aórtico o volume sobe de forma
-  // suave e contínua a partir de `aoCloseIdx` (sem platô, verificado por
-  // inspeção direta da trajetória), então a janela sempre se fecha assim
-  // que acumula ~1 mL de subida, o que por construção deixa a excursão
-  // medida dentro dela sempre perto de ~1 mL, não importa quão severo seja
-  // o refluxo — o limiar de detecção da abertura mitral é, ele mesmo,
-  // contaminado pelo refluxo que estamos tentando detectar. Já o lado da
-  // IVC (`aoOpenIdx`) usa cruzamento de PRESSÃO (`pVe>=pAo`), que não sofre
-  // desse auto-limite — por isso a insuficiência mitral relabela de forma
-  // confiável e a aórtica, não. Corrigir isso propriamente exigiria
-  // publicar a pressão atrial esquerda no ring buffer (não disponível hoje,
-  // ver comentário no topo da função) para detectar a abertura mitral por
-  // cruzamento de pressão também — fora do escopo desta correção. Mantido
-  // o ramo condicional mesmo assim (não é código morto: dispara em casos
-  // combinados/futuros onde a janela realmente abre com folga).
+  // **As duas janelas, verificado empiricamente, só são afetadas por
+  // insuficiência MITRAL — nunca por insuficiência aórtica isolada, mesmo
+  // em graus extremos (testado até quase refluxo livre).** O motivo é
+  // fisiológico E estrutural:
+  //   - A janela de IVC (`edIdx`→`aoOpenIdx`, cruzamento de PRESSÃO
+  //     `pVe>=pAo`): sob insuficiência mitral, o vazamento retrógrado
+  //     (VE→AE) continua ativo enquanto `pVe` sobe da diástole final até
+  //     igualar `pAo` — daí a rotulagem "(refluxo mitral)".
+  //   - A janela nominal de "IVR" (`aoCloseIdx`→`mitralOpenIdx`): o MESMO
+  //     vazamento mitral (VE→AE) segue ativo logo após o fechamento
+  //     aórtico, enquanto `pVe` ainda excede `pAe` — ou seja, a perda de
+  //     caráter isovolumétrico aqui também é causada pela válvula MITRAL,
+  //     não pela aórtica, apesar do nome da fase. Sob insuficiência
+  //     aórtica pura, em contraste, essa janela nunca relabela: seu limite
+  //     de fechamento (`mitralOpenIdx`) é detectado por um limiar de
+  //     VOLUME (`vs[i] > esv+1`, não há pressão atrial no ring buffer para
+  //     um cruzamento de pressão como no lado da IVC — ver comentário no
+  //     topo da função), e sob IAo o volume sobe de forma suave e contínua
+  //     a partir de `aoCloseIdx` (sem platô, verificado por inspeção
+  //     direta da trajetória amostra-a-amostra), então a janela sempre se
+  //     fecha assim que acumula ~1 mL de subida — por construção, a
+  //     excursão medida nunca passa muito disso, não importa quão severo
+  //     seja o refluxo aórtico. Rótulo deste ramo usa "(refluxo mitral)"
+  //     por ser a única causa que de fato dispara — ver MODEL.md D15 e
+  //     LIMITATIONS.md para a limitação conhecida do lado aórtico.
   const ISOVOLUMIC_EXCURSION_THRESHOLD_ML = 2;
   const ivcIsovolumic = windowExcursion(edIdx, aoOpenIdx) <= ISOVOLUMIC_EXCURSION_THRESHOLD_ML;
   const ivrIsovolumic = windowExcursion(aoCloseIdx, mitralOpenIdx) <= ISOVOLUMIC_EXCURSION_THRESHOLD_ML;
@@ -387,7 +391,7 @@ export function computeVePhaseLandmarks(
   return [
     { ...midpoint(edIdx, aoOpenIdx), text: ivcIsovolumic ? "Contração isovolumétrica" : "Contração (refluxo mitral)" },
     { ...midpoint(aoOpenIdx, aoCloseIdx), text: "Ejeção" },
-    { ...midpoint(aoCloseIdx, mitralOpenIdx), text: ivrIsovolumic ? "Relaxamento isovolumétrico" : "Relaxamento (refluxo aórtico)" },
+    { ...midpoint(aoCloseIdx, mitralOpenIdx), text: ivrIsovolumic ? "Relaxamento isovolumétrico" : "Relaxamento (refluxo mitral)" },
     { ...midpoint(mitralOpenIdx, edIdx), text: "Enchimento" },
   ];
 }

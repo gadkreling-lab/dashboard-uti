@@ -105,37 +105,54 @@ describe("computeVePhaseLandmarks — rótulo de fase sob refluxo severo", () =>
     expect(texts).toContain("Relaxamento isovolumétrico");
   });
 
-  it("Insuficiência mitral aguda: contração perde o rótulo isovolumétrico (refluxo mitral durante a IVC)", () => {
+  it("Insuficiência mitral aguda: AMBAS as janelas isovolumétricas caem — o mesmo vazamento mitral fica ativo antes E depois do fechamento aórtico", () => {
+    // Achado empírico (ver comentário extenso em `computeVePhaseLandmarks`):
+    // sob insuficiência mitral, o vazamento retrógrado VE→AE não é
+    // "gated" pelo fechamento da valva aórtica — continua ativo enquanto
+    // pVe exceder pAe, o que abrange tanto a IVC (pVe subindo até pAo)
+    // quanto o início da janela nominal de "IVR" (pVe ainda alta logo
+    // após o fechamento aórtico). As duas janelas relabelam como
+    // "(refluxo mitral)" — não "(refluxo aórtico)" na segunda, mesmo a
+    // valva aórtica sendo competente aqui (achado corrigido depois de um
+    // screenshot mostrar o rótulo errado nesta mesma configuração).
     const { ring, period, lookback } = settledRing({ mitralRRegurg: 0.1, heartRate: 100 });
     const cycleRange = findLastClosedCycle(ring, period, lookback);
     const landmarks = computeVePhaseLandmarks(ring, cycleRange!, lookback);
     const texts = landmarks.map((l) => l.text);
     expect(texts).toContain("Contração (refluxo mitral)");
     expect(texts).not.toContain("Contração isovolumétrica");
-    // Ejeção e enchimento não são afetados por refluxo mitral na IVC.
+    expect(texts).toContain("Relaxamento (refluxo mitral)");
+    expect(texts).not.toContain("Relaxamento isovolumétrico");
+    // Ejeção e enchimento não são afetados.
     expect(texts).toContain("Ejeção");
     expect(texts).toContain("Enchimento");
   });
 
-  it("insuficiência aórtica — assimetria conhecida: relaxamento segue rotulado isovolumétrico mesmo sob refluxo muito severo", () => {
+  it("insuficiência aórtica pura — limitação conhecida: nenhuma das duas janelas relabela, mesmo sob refluxo muito severo", () => {
     // Achado empírico (ver comentário extenso em `computeVePhaseLandmarks`):
-    // diferente da mitral, `mitralOpenIdx` é detectado por um limiar de
-    // VOLUME (+1 mL a partir de `aoCloseIdx`), e sob IAo o volume sobe de
-    // forma suave e contínua desde o fechamento aórtico (sem platô — a
-    // trajetória foi inspecionada ponto a ponto), então a janela sempre se
-    // fecha assim que acumula ~1 mL, o que por construção mantém a
-    // excursão medida bem abaixo do limiar de 2 mL, mesmo num grau de
-    // refluxo bem mais severo que o do preset de UI (aorticRRegurg=0.1,
-    // mesmo valor "severo" usado em `valveLesions.test.ts`; o preset de UI
-    // "Insuficiência aórtica aguda" usa 0.15). Este teste documenta esse
-    // comportamento atual — não é uma regressão, é uma limitação conhecida
-    // (ver LIMITATIONS.md) que exigiria publicar a pressão atrial esquerda
-    // no ring buffer para ser corrigida com um cruzamento de pressão como
-    // o do lado da IVC.
+    // diferente da mitral, a perda de caráter isovolumétrico neste modelo
+    // só é detectável quando causada por insuficiência MITRAL — nunca por
+    // aórtica isolada. No lado de "IVR", `mitralOpenIdx` é detectado por
+    // um limiar de VOLUME (+1 mL a partir de `aoCloseIdx`), e sob IAo o
+    // volume sobe de forma suave e contínua desde o fechamento aórtico
+    // (sem platô — a trajetória foi inspecionada ponto a ponto), então a
+    // janela sempre se fecha assim que acumula ~1 mL, o que por
+    // construção mantém a excursão medida bem abaixo do limiar de 2 mL,
+    // mesmo num grau de refluxo bem mais severo que o do preset de UI
+    // (aorticRRegurg=0,1, mesmo valor "severo" usado em
+    // `valveLesions.test.ts`; o preset de UI "Insuficiência aórtica
+    // aguda" usa 0,15) — verificado até quase refluxo livre (0,01) sem
+    // nunca disparar. O lado de "IVC" também não é afetado (cruzamento de
+    // pressão, mas fisiologicamente só o vazamento mitral atravessa essa
+    // janela). Este teste documenta esse comportamento atual — não é uma
+    // regressão, é uma limitação conhecida (ver LIMITATIONS.md) que
+    // exigiria publicar a pressão atrial esquerda no ring buffer para ser
+    // corrigida com um cruzamento de pressão como o do lado da IVC.
     const { ring, period, lookback } = settledRing({ aorticRRegurg: 0.1, heartRate: 105 });
     const cycleRange = findLastClosedCycle(ring, period, lookback);
     const landmarks = computeVePhaseLandmarks(ring, cycleRange!, lookback);
     const texts = landmarks.map((l) => l.text);
+    expect(texts).toContain("Contração isovolumétrica");
     expect(texts).toContain("Relaxamento isovolumétrico");
   });
 });
