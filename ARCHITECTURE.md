@@ -553,6 +553,43 @@ nenhuma interação hemodinâmica entre dispositivos além da soma direta de
 seus fluxos; a métrica `co` do painel continua nativa só (via valva
 aórtica) — não inclui o fluxo de Impella/ECMO.
 
+### Pós-Fase 6 — correções de bugs relatados pelo usuário + comparação com cathmath.org/pvloop
+
+Fora do escopo de fase numerada — feedback do usuário sobre o app rodando
+de verdade, depois de todas as 6 fases entregues. Ver MODEL.md decisão
+D13 e `LIMITATIONS.md` para o relato completo dos bugs (loop irregular
+sob choque séptico, suavização valvar) e da fragilidade investigada mas
+não corrigida (PEEP extremo, decisão de produto em aberto).
+
+**Comparação com cathmath.org/pvloop:** o usuário colou o código-fonte
+completo do simulador. Diferença estrutural: cathmath **não integra
+nenhuma EDO** — calcula os 4 pontos de canto do loop por álgebra fechada
+(a mesma equação de acoplamento de Sunagawa que `analyticalValidation.test.ts`
+usa como *checagem* do nosso solver, lá usada como *gerador primário*) e
+interpola curvas entre eles. Sem circulação sistêmica/pulmonar, átrios,
+pericárdio ou PEEP — é um gerador de forma de loop de VE isolado, não um
+simulador de circuito fechado. Duas consequências diretas:
+- **Loop assimétrico sob regurgitação** (perda do "canto" isovolumétrico
+  vertical) é hard-codificado no cathmath (frações sintéticas `ivcFrac`/
+  `ivrFrac` por lesão, com uma nota de comentário longa justificando a
+  fisiologia). No nosso caso **emerge sozinho da integração real** — já
+  validado em `valveLesions.test.ts` desde a Fase 4, sem precisar de
+  nenhum caso especial por lesão.
+- **Presets como números-alvo diretos** (sem estado dinâmico) tornam essa
+  classe de bug (convergir para um equilíbrio patológico) estruturalmente
+  impossível pro cathmath — não têm equilíbrio nenhum para convergir. É o
+  preço de ter uma simulação de verdade: mais fiel, mas exposta a um tipo
+  de bug que uma ferramenta puramente geométrica não pode ter.
+
+**2 melhorias de UI adotadas do cathmath** (`src/ui/metricBands.ts`,
+novo): faixas semânticas coloridas (normal/borderline/anormal) em EF/DC/
+Ea-Ees no painel de métricas — núcleo "normal" citado das próprias fontes
+já usadas neste projeto (MODEL.md 7.1 para EF/DC, MODEL.md 4.1 para
+Ea/Ees), não copiado do cathmath; e snapshot automático do loop
+"fantasma" na primeira troca de preset (`App.tsx#handlePresetSelect`),
+sem sobrescrever uma referência que o usuário já tenha marcado
+manualmente.
+
 ## 8. Riscos e mitigação (desempenho no MacBook Air i5 dual-core)
 
 - **Risco:** RK4 a 0,2 ms de passo com 2 ciclos/s exige ~1,7M-4,2M passos/s conforme o

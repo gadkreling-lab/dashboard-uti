@@ -29,7 +29,11 @@ P-Q, ligáveis simultaneamente (Fase 6)**, ver `src/core/devices.ts`.
 Dois painéis de loop P-V (VE e VD, cada um com a curva transmural e a
 curva de pressão *medida* — transmural + Pth — sobrepostas, mais a reta
 de Ea no painel do VE), traçados de `P_VE(t)`/`P_ao(t)`, painel de
-métricas com a leitura transmural-vs-medida sempre em par, seletor de
+métricas com a leitura transmural-vs-medida sempre em par (EF/DC/Ea-Ees
+com faixa semântica colorida normal/borderline/anormal — `src/ui/
+metricBands.ts` — e o loop "fantasma" de comparação capturado
+automaticamente na primeira troca de preset, ideias vistas e adaptadas
+do simulador cathmath.org/pvloop), seletor de
 presets clínicos com nota explicativa, e sliders de contratilidade (`Ees`
 VE/VD), EDPVR (`P0`, `λ`), pós-carga sistêmica (`Rp`, `Ca`) e pulmonar
 (`RpPulm`), frequência cardíaca, tônus venoso, atraso AV, rigidez septal,

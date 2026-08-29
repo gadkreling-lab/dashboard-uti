@@ -7,6 +7,9 @@
   --accent: #f2cc8f;
   --danger-bg: #4a1f1f;
   --danger-border: #7a2e2e;
+  --good: #81b29a;
+  --warn: #e9c46a;
+  --bad: #e07a5f;
 
   font: 16px/1.45 system-ui, "Segoe UI", Roboto, sans-serif;
   color-scheme: dark;
@@ -218,6 +221,21 @@ button:hover {
 .metric-label {
   color: var(--text-dim);
   margin-right: 6px;
+}
+
+/* Faixas semânticas (Fase 6+: EF/DC/Ea-Ees) — ver metricBands.ts para os
+   limiares e a fonte de cada um. Cor separada do --accent (usado em
+   sliders/destaques neutros) para não confundir "isto está fora da faixa
+   normal" com "isto é um valor em foco". */
+.metric-normal {
+  color: var(--good);
+}
+.metric-borderline {
+  color: var(--warn);
+}
+.metric-abnormal {
+  color: var(--bad);
+  font-weight: 600;
 }
 
 .perf-counters {

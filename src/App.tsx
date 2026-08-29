@@ -50,6 +50,15 @@ export default function App() {
     gen: 0,
   });
   function handlePresetSelect(preset: Preset) {
+    // Snapshot "fantasma" automático (achado comparando com o simulador
+    // cathmath.org/pvloop: lá, a primeira escolha de doença/droga/MCS já
+    // guarda o loop anterior como referência sozinha, sem exigir um clique
+    // manual em "Marcar como referência" antes). Só quando NÃO já existe um
+    // fantasma — nunca sobrescreve uma referência que o usuário guardou de
+    // propósito; a partir daí, trocar de preset de novo não re-snapshotta
+    // (senão a referência "andaria" a cada clique, perdendo a comparação
+    // original que o usuário provavelmente queria manter).
+    if (!hasGhost) handleSnapshotGhost();
     loadPreset(preset);
     setControlsSeed((s) => ({ gen: s.gen + 1, params: presetParams(preset) }));
   }
