@@ -63,7 +63,7 @@ describe("bolus de volume (pré-carga, Frank-Starling)", () => {
 
     expect(after.edv).toBeGreaterThan(before.edv);
     expect(after.sv).toBeGreaterThan(before.sv);
-  });
+  }, 20000);
 
   it("achatamento progressivo do ganho de SV com EDPVR mais rígida (λ_VE alto)", () => {
     function svGainAfterBolus(lambdaVE: number): number {

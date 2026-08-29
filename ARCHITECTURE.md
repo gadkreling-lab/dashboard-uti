@@ -241,7 +241,10 @@ documentados no `MODEL.md` para quando chegar a hora.
   cruzamento por interpolação (`findGuytonCrossing`) — **sem** teste
   automatizado de consistência contra o ponto de operação em malha fechada
   e **sem** painel de UI ainda (maior fragilidade em aberto desta entrega,
-  ver `MODEL.md` 3.5 e o resumo de entrega no fim da fase).
+  ver `MODEL.md` 3.5 e o resumo de entrega no fim da fase). **Nota
+  posterior:** o cruzamento em X foi corrigido na raiz numa sessão futura
+  (`sweepVenousReturnCurve` reescrita como forma fechada, MODEL.md D12) —
+  ver a seção "Fase 3" abaixo; o painel de UI continua não implementado.
 - Estado: `STATE_SIZE=8` (`V_VE, V_VD, V_AE, V_AD, V_ao, V_sv, V_pa, V_pv`,
   ordem igual à documentada em `MODEL.md` 5.1).
 
@@ -326,8 +329,21 @@ montante) não produz o cruzamento clássico em X; `V_AD` (a jusante, a
 variável certa) exige volumes atriais fisiologicamente implausíveis na
 faixa normal de PVC. `sweepCardiacFunctionCurve` sozinha ficou validada
 como fiel à malha fechada (`guytonConsistency.test.ts`, <1% de erro no DC e
-na PVC medida), mas o cruzamento em X e o painel visual continuam sem
+na PVC medida), mas o cruzamento em X e o painel visual continuavam sem
 solução.
+
+**Corrigido na raiz numa sessão posterior (MODEL.md decisão D12):** a
+causa raiz era medir a curva de retorno *dinamicamente*, com a câmara
+atrial de verdade participando do clamp — o experimento clássico de
+Guyton desvia (bypassa) o coração e os pulmões inteiramente. Modelado
+assim, `sweepVenousReturnCurve` deixou de ser uma simulação dinâmica e
+passou a resolver, em forma fechada, um circuito linear de 2 nós (`V_ao`,
+`V_sv`) — sem clamp de volume implausível, estritamente decrescente por
+construção. O cruzamento em X agora existe e é testado
+(`guytonConsistency.test.ts`): ponto real dentro da faixa fisiológica de
+PVC, deslocando-se na direção certa sob venoconstrição. O painel visual
+de UI continua não implementado (a infraestrutura de dados já existe e
+está testada) — ver LIMITATIONS.md para o relato completo.
 
 ### Fase 4 (entregue) — lesões valvares, presets, PVA/MVO2, reta de Ea
 

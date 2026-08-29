@@ -607,47 +607,62 @@ faixa fisiológica; para cada valor:
 curves with cardiac response curves." Physiol Rev. 1955 — construção clássica do
 diagrama, reproduzida aqui por simulação em vez de por fórmula fechada.
 
-**Status de implementação — atualizado após investigação na Fase 3
-(fechando a pendência deixada em aberto ao fim da Fase 2):** o mecanismo de
-"PVC clampada" está implementado em `src/core/guyton.ts`, mas a investigação
-para escrever o teste de consistência revelou que **clampar `V_sv`** (o que
-a Fase 2 fazia para as duas curvas) não reproduz o cruzamento clássico em
-X — as duas curvas ficam sempre subindo juntas, porque `V_sv` é a variável a
-*montante*, não a jusante (a PVC de Guyton é a pressão do átrio direito, a
-jusante). Trocar o clamp para `V_AD` (a variável certa, a jusante) resolve a
-direção da curva de retorno (decrescente, correta) mas expõe outro
-problema: a EDPVR do AD é calibrada para a faixa de enchimento normal
-(~50–90 mL) e é tão complacente perto de `V0d_AD` que "clampar" até 1 mmHg
-de PVC exige `V_AD≈340` mL — fisiologicamente implausível — inflando o DC
-artificialmente na curva de função cardíaca (quase 2× o real).
+**Status de implementação — corrigido na raiz (decisão D12, Seção 8):** o
+mecanismo de "PVC clampada" foi implementado em `src/core/guyton.ts` na
+Fase 2/3, mas duas tentativas esbarraram em problemas reais: **clampar
+`V_sv`** para as duas curvas faz as duas subirem sempre juntas (`V_sv` é a
+variável a *montante*, não a jusante — a PVC de Guyton é a pressão do
+átrio direito); trocar para **clampar `V_AD`** diretamente dá a direção
+certa (decrescente) mas expõe outro problema: a EDPVR do AD é complacente
+demais perto de `V0d_AD` para a faixa de PVC baixa — "clampar" até 1 mmHg
+exigia `V_AD≈340` mL, fisiologicamente implausível, inflando o DC
+artificialmente.
 
-**Solução adotada:** `sweepVenousReturnCurve` clampa `V_AD` com o coração
-**parado** (`Ees=0` nas 4 câmaras) — sem contração atrial ativa, o problema
-de volume implausível não se aplica, e a curva sai corretamente decrescente.
-`sweepCardiacFunctionCurve` volta a clampar `V_sv` (sem o problema de
-volume, mas sem a direção certa isoladamente) — a PVC de cada ponto
-retornado não é mais assumida a partir do alvo de entrada, é **medida**
-(`raMeanTransmural` do batimento convergido), o que torna o eixo-x
-comparável entre as duas curvas mesmo vindo de mecanismos de clamp
-diferentes. Mesmo com isso, as duas curvas **ainda não se cruzam de forma
-confiável** dentro de uma faixa razoável — fica como problema em aberto,
-provavelmente exigindo um controlador que ajuste `V_sv` para manter a PVC
-*média por batimento* (não instantânea) no alvo, preservando o
-enchimento/esvaziamento atrial normal, em vez de um clamp direto de volume.
+**Causa raiz identificada (nesta sessão):** as duas tentativas mediam a
+curva de retorno *dinamicamente*, com a câmara atrial de verdade
+participando do clamp. O experimento clássico de Guyton não faz isso — ele
+**desvia (bypassa) o coração e os pulmões inteiramente**: um circuito
+extracorpóreo drena a veia cava para um reservatório de pressão
+controlada, e uma bomba externa devolve esse mesmo fluxo direto na aorta.
+A complacência do átrio direito nunca entra na conta.
+
+**Correção:** `sweepVenousReturnCurve` deixou de ser uma simulação
+dinâmica e passou a resolver, em forma fechada, o circuito
+resistivo-capacitivo linear de 2 nós (`V_ao`, `V_sv`, ligados por `Rp`)
+mais a fonte de pressão externa do bypass (`PVC`, ligada a `V_sv` por
+`Rv`, reinjetada em `V_ao` pela bomba):
+```
+Q(PVC) = [V_total − aoUnstressed − svUnstressed − PVC·(Ca+Csv)]
+         / [Ca·(Rv+Rp) + Csv·Rv]
+```
+Estritamente decrescente em `PVC` por construção (coeficiente negativo),
+não por ajuste — `V_total` (volume Ao+Sv) vem de um único assentamento do
+circuito fechado com o coração batendo normalmente. O intercepto de fluxo
+zero é a "mean **systemic** filling pressure" no sentido estrito de
+Guyton (sistêmico apenas) — uma grandeza diferente, por construção, de
+`computeMsfpAlgebraic` (que soma os 4 compartimentos vasculares, mais
+próxima de "mean **circulatory** filling pressure"; Rothe 1993 distingue
+as duas). `sweepCardiacFunctionCurve` continua clampando `V_sv` com o
+coração batendo, inalterada (já validada). Ver a nota completa da
+derivação em `src/core/guyton.ts`.
 
 **O que ficou implementado, testado e confiável:** a curva de função
 cardíaca isolada (`sweepCardiacFunctionCurve`) é fiel ao comportamento real
 do circuito fechado — clampar `V_sv` exatamente no valor em que a malha
 fechada converge reproduz o DC real com <1% de erro e a PVC medida bate com
-a PVC real medida na malha fechada, também com <1% de erro (validado em
-`guytonConsistency.test.ts`). **Não implementado:** o cruzamento em X
-completo (`findGuytonCrossing` existe e funciona algebricamente, mas as
-curvas atuais não produzem um cruzamento fisiologicamente significativo) e
-o painel de UI do diagrama — ver `LIMITATIONS.md` para o registro completo
-desta investigação. A MSFP em si (algébrica e por parada virtual) está
-implementada e testada desde a Fase 2 (`computeMsfpAlgebraic`,
-`measureMsfpVirtualStop`, `closedLoopFase2.test.ts`) e não é afetada por
-nada disso.
+a PVC real medida na malha fechada, também com <1% de erro. **O cruzamento
+em X agora existe e é testado** (`findGuytonCrossing`,
+`guytonConsistency.test.ts`): um ponto real dentro da faixa fisiológica de
+PVC, que se desloca na direção certa sob venoconstrição (↑PVC, ↑fluxo,
+mesma direção de noradrenalina). Ele **não** reproduz ponto a ponto o
+DC/PVC exatos da malha fechada intacta — não é o objetivo: é uma projeção
+simplificada em 2 curvas de um sistema de dimensão bem maior, a mesma
+ressalva que a literatura clássica já faz sobre essa construção. O painel
+de UI do diagrama continua não implementado — fica para quando houver
+demanda de uso real por ele (a infraestrutura de dados já existe e está
+testada). A MSFP em si (algébrica e por parada virtual) está implementada
+e testada desde a Fase 2 (`computeMsfpAlgebraic`, `measureMsfpVirtualStop`,
+`closedLoopFase2.test.ts`) e não é afetada por nada disso.
 
 ---
 
@@ -1455,7 +1470,7 @@ ajuste atual, não corrigido às cegas (ver `LIMITATIONS.md`).
 
 ---
 
-## 8. Resumo das decisões de modelagem com trade-off explícito (D1–D11)
+## 8. Resumo das decisões de modelagem com trade-off explícito (D1–D12)
 
 - **D1 — fator de conversão para dyn·s·cm⁻⁵ (revisado após feedback):** minha
   correção original estava incompleta — não é "1333, não 80", são **os dois, para
@@ -1584,6 +1599,39 @@ ajuste atual, não corrigido às cegas (ver `LIMITATIONS.md`).
     (mitral e pulmonar agora permanecem estáveis por 20 mil passos com
     `R_forward→0` ou `=0`, no mesmo padrão da via aórtica). Suíte completa
     (80 testes) sem regressão.
+- **D12 — cruzamento em X do diagrama de Guyton por forma fechada, não por
+  clamp dinâmico (Seção 3.5, `guyton.ts`):** a pendência registrada ao fim
+  da Fase 2. Duas tentativas anteriores (clampar `V_sv` para as duas
+  curvas; clampar `V_AD` diretamente) tinham problemas reais — não só de
+  engenharia — descritos em detalhe na Seção 3.5. Causa raiz: ambas
+  tentavam medir a curva de retorno *dinamicamente*, com a câmara atrial
+  de verdade participando do clamp; o experimento clássico de Guyton
+  desvia (bypassa) o coração e os pulmões inteiramente, então a
+  complacência do AD nunca deveria ter entrado na conta.
+  - **Correção:** modelado o bypass explicitamente — um circuito
+    resistivo-capacitivo linear de 2 nós (`V_ao`, `V_sv`, `Rp`) mais uma
+    fonte de pressão externa (`PVC`, via `Rv`, reinjetada em `V_ao`) —,
+    resolvido em forma fechada (3 equações lineares, 3 incógnitas),
+    substituindo a simulação dinâmica por ponto por uma única resolução
+    algébrica por ponto varrido. Estritamente decrescente em `PVC` por
+    construção, não por ajuste numérico.
+  - **Trade-off aceito:** o intercepto de fluxo zero desta curva ("mean
+    systemic filling pressure", sistêmico apenas — Ao+Sv) é uma grandeza
+    diferente, por construção, de `computeMsfpAlgebraic` (que soma os 4
+    compartimentos vasculares — mais próxima de "mean circulatory filling
+    pressure"). Não é uma inconsistência: são duas grandezas
+    fisiologicamente distintas (Rothe 1993 documenta a distinção na
+    literatura), cada uma correta para o que mede.
+  - **Validado:** curva de retorno estritamente decrescente (propriedade
+    algébrica exata); intercepto de fluxo zero em faixa fisiológica
+    plausível; cruzamento em X real (não-nulo) dentro de uma faixa
+    fisiológica de PVC; desloca-se na direção certa (↑PVC, ↑fluxo) sob
+    venoconstrição — mesma direção clínica de um vasoconstritor
+    (`guytonConsistency.test.ts`). Não se exige (nem se espera) que o
+    cruzamento reproduza ponto a ponto o DC/PVC exatos da malha fechada
+    intacta — é uma projeção simplificada em 2 curvas de um sistema de
+    dimensão maior, a mesma ressalva da literatura clássica sobre essa
+    construção.
 
 ---
 
@@ -1711,6 +1759,13 @@ forem enviados, ou antes do trecho de código correspondente ser escrito):**
     circulatório mecânico; conteúdo de choque/fluidos/VD. Consultado para calibrar
     a ênfase clínica dos presets (Fase 4) e a lista de "o que intensivista quer ver".
     Conceitos parafraseados.
+33. Rothe CF. "Mean circulatory filling pressure: its meaning and measurement."
+    J Appl Physiol. 1993;74(2):499-509 — distinto do item 25 (Rothe 1983, sobre
+    capacitância venosa); usado na Seção 3.5/decisão D12 para a distinção entre
+    "mean systemic filling pressure" (sistêmico, o intercepto da curva de
+    retorno derivada aqui) e "mean circulatory filling pressure" (todos os
+    compartimentos vasculares, o que `computeMsfpAlgebraic` calcula) — conceito
+    citado de memória, não verificado contra o PDF primário.
 
 **Nota de processo:** o item 9 (Pasipoularides 2013) e o item 14 (Bastos/Burkhoff
 2020) só foram lidos parcialmente — reconfirmar se mais detalhe for necessário além

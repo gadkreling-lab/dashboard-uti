@@ -40,12 +40,11 @@ atualizado em tempo real a partir de um Web Worker.
 
 O que **não** está ainda (ver `ARCHITECTURE.md` Seção 7 para o escopo
 completo e `LIMITATIONS.md` para as implicações fisiológicas): inertância
-aórtica (`L`), curva de Klotz — e, do diagrama de Guyton (Fase 2): o
-cruzamento em X das curvas de retorno venoso/função cardíaca e o painel
-visual — investigado a fundo na Fase 3 (ver LIMITATIONS.md), mas ainda sem
-solução; a curva de função cardíaca isolada, por outro lado, já está
-validada como fiel à malha fechada
-(`guytonConsistency.test.ts`).
+aórtica (`L`), curva de Klotz, e o painel visual de UI do diagrama de
+Guyton (o cruzamento em X das curvas de retorno venoso/função cardíaca em
+si — corrigido na raiz nesta sessão por uma solução em forma fechada, ver
+MODEL.md 3.5/D12 — já existe e está testado, `guytonConsistency.test.ts`,
+só falta o painel).
 
 ## Como rodar
 
@@ -83,11 +82,16 @@ captura do loop "fantasma" e expansão do viewbox para incluí-lo, (Fase 6)
 as assinaturas de cada dispositivo de suporte mecânico (IABP → ↑PAD,
 Impella → ↑PAM e ↓EDV sob função comprometida, ECMO → ↑PAM sob falência
 quase completa da bomba nativa) e estabilidade com os 3 ligados
-simultaneamente no topo de suas faixas, e o piso de resistência valvar
+simultaneamente no topo de suas faixas, o piso de resistência valvar
 (`valves.ts`, MODEL.md D11) — correção de causa raiz que mantém as vias
 mitral/tricúspide/pulmonar estáveis mesmo com `R_forward→0` extremo (antes
 gerava `NaN` direto no cruzamento de pressão), sem alterar nenhum
-comportamento na faixa documentada dos sliders.
+comportamento na faixa documentada dos sliders —, e o cruzamento em X do
+diagrama de Guyton (`guyton.ts`, MODEL.md D12) — curva de retorno venoso
+resolvida em forma fechada (circuito de bypass linear), estritamente
+decrescente, cruzando a curva de função cardíaca num ponto real dentro da
+faixa fisiológica de PVC e deslocando-se na direção certa sob
+venoconstrição.
 
 ## Estrutura do projeto
 

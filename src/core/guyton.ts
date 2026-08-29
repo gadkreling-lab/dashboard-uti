@@ -1,21 +1,23 @@
 /**
  * Pressão média de enchimento sistêmico (MSFP) e diagrama de Guyton
- * derivados da simulação — MODEL.md Seções 3.4/3.5. Não são impostos por
- * fórmula: a versão "algébrica" é uma leitura direta de volume
- * estressado/complacência instantâneos (útil como métrica barata e como
- * base do diagrama de Guyton), e `measureMsfpVirtualStop` roda a "parada
- * virtual" (zera a elastância ventricular e deixa o sistema relaxar) para
- * confirmar que o número realmente emerge da dinâmica.
+ * derivados da simulação — MODEL.md Seções 3.4/3.5. `computeMsfpAlgebraic`
+ * é uma leitura direta de volume estressado/complacência instantâneos, e
+ * `measureMsfpVirtualStop` roda a "parada virtual" (zera a elastância
+ * ventricular e deixa o sistema relaxar) para confirmar que o número
+ * realmente emerge da dinâmica. `sweepCardiacFunctionCurve` (coração
+ * batendo) e `sweepVenousReturnCurve` (coração bypassado, forma fechada —
+ * ver a nota detalhada na própria função para a correção de causa raiz do
+ * cruzamento em X) produzem as duas curvas cujo cruzamento
+ * (`findGuytonCrossing`) é o diagrama clássico completo.
  *
  * Fonte: Guyton AC, Coleman TG, Granger HJ — MSFP e retorno venoso; Guyton
  * AC. Physiol Rev. 1955 (diagrama clássico, reproduzido aqui por simulação).
  */
 
-import { instantaneousQuantities, unstressedEffective } from "./circulation.ts";
+import { unstressedEffective } from "./circulation.ts";
 import type { SimParams } from "./params.ts";
 import {
   cloneState,
-  IDX_V_AD,
   IDX_V_AO,
   IDX_V_PA,
   IDX_V_PV,
@@ -99,81 +101,86 @@ export function approximateVSvRangeFor(params: SimParams, pvcApprox: mmHg[]): mL
 }
 
 /**
- * "PVC" no sentido clássico de Guyton é a pressão do átrio direito (a
- * pressão a jusante que resiste ao retorno venoso, não a pressão do
- * reservatório venoso a montante) — investigado empiricamente ao escrever
- * o teste de consistência desta seção: uma primeira versão desta varredura
- * clampava `V_sv` (o compartimento venoso sistêmico) para as duas curvas, o
- * que faz as duas *subirem juntas* com a "PVC" (mais pressão a montante →
- * mais fluxo em qualquer configuração resistiva), nunca se cruzando — o
- * padrão clássico em X só emerge clampando a pressão certa (a jusante, não
- * a montante). Corrigido clampando `V_AD` (átrio direito), invertendo a
- * EDPVR do próprio AD para achar o volume que dá a pressão-alvo.
- */
-function vAdTargetFor(pvc: mmHg, p: SimParams): mL {
-  // ped(V) = P0·(exp[λ(V−V0d)]−1) ⟹ V = V0d + ln(1+pvc/P0)/λ
-  return p.V0d_AD + Math.log(1 + pvc / p.P0_AD) / p.lambda_AD;
-}
-
-/**
- * Reimpõe o "clamp" de PVC (`V_AD` fixo) e recalibra `initialTotalVolume`
- * junto — o clamp é uma injeção/remoção deliberada de volume (reservatório
- * de pressão prescrita, não um circuito conservativo fechado), então a
- * checagem de deriva de volume (MODEL.md 5.3) precisa medir só o que o RK4
- * faz *entre* reimposições do clamp, não o volume que o próprio clamp
- * introduziu — mesmo padrão que `injectVolume` já usa para bolus.
- */
-function clampVad(sim: Simulation, vAdTarget: number): void {
-  sim.state[IDX_V_AD] = vAdTarget;
-  sim.initialTotalVolume = totalVolume(sim.state);
-}
-
-/**
- * Curva de retorno venoso (MODEL.md 3.5): para cada PVC (pressão do átrio
- * direito) clampada, mede o fluxo de retorno `Q_retorno = (P_sv − PVC)/Rv`
- * com o coração **parado** (`Ees` zerado nas 4 câmaras — "sem o coração
- * bombeando", MODEL.md 3.5) — a parte vascular assenta livremente em torno
- * da PVC imposta, e o fluxo resultante decresce com a PVC (menos gradiente
- * levando sangue da periferia para o átrio), como na construção clássica.
+ * Curva de retorno venoso — MODEL.md 3.5, correção de causa raiz do
+ * cruzamento em X (a pendência registrada em `LIMITATIONS.md`).
+ *
+ * **Duas tentativas anteriores, ambas com problema real (não só de
+ * engenharia):**
+ * 1. Clampar `V_sv` (mesma variável que `sweepCardiacFunctionCurve` usa)
+ *    para as duas curvas: fisiologicamente plausível, mas as duas curvas
+ *    sobem juntas com a pressão a montante — nunca se cruzam.
+ * 2. Clampar `V_AD` diretamente, invertendo a EDPVR do próprio AD para
+ *    achar o volume-alvo: dá a direção certa (decrescente), mas a EDPVR
+ *    do AD é calibrada para o enchimento fisiológico (~50–90 mL) e é
+ *    complacente demais perto de PVC=0 — "clampar" até 1 mmHg exigia
+ *    ~340 mL, inflando o fluxo medido sem relação sensata com a dinâmica
+ *    real.
+ *
+ * **Causa raiz identificada:** ambas as tentativas tentam medir a curva
+ * *dinamicamente*, com a câmara atrial de verdade participando do clamp.
+ * Mas o experimento clássico de Guyton não faz isso — ele **desvia**
+ * (bypassa) o coração e os pulmões inteiramente: um circuito extracorpóreo
+ * drena a veia cava para um reservatório de altura (pressão) controlada, e
+ * uma bomba externa devolve esse mesmo fluxo direto na aorta. A
+ * complacência do átrio direito nunca entra na conta — o "PVC" é a pressão
+ * do reservatório, imposta de fora, não a pressão de uma câmara cardíaca
+ * real. Modelado assim, o sistema deixa de ser uma simulação dinâmica
+ * carente de assentamento: é um circuito resistivo-capacitivo **linear**
+ * de 2 nós (`V_ao`, `V_sv`, ligados por `Rp`) mais uma fonte de pressão
+ * externa (`PVC`, ligada a `V_sv` por `Rv`, e reinjetada em `V_ao` pela
+ * bomba) — resolvível em forma fechada, sem precisar de nenhum clamp
+ * físico implausível:
+ *
+ * ```
+ * Q = (P_sv − PVC)/Rv   (Sv → reservatório)
+ * Q = (P_ao − P_sv)/Rp  (Ao → Sv, fluxo sistêmico normal)
+ * V_ao + V_sv = V_total (conservado — a bomba só redistribui, nunca
+ *                         adiciona/remove volume do laço Ao-Sv)
+ * ```
+ * Resolvendo o sistema linear (3 equações, 3 incógnitas — `P_ao`, `P_sv`,
+ * `Q` — dado `PVC` e `V_total`):
+ * ```
+ * Q(PVC) = [V_total − aoUnstressed − svUnstressed − PVC·(Ca+Csv)]
+ *          / [Ca·(Rv+Rp) + Csv·Rv]
+ * ```
+ * Estritamente decrescente em `PVC` (coeficiente negativo) — reproduz a
+ * forma clássica por construção, não por ajuste. O intercepto de fluxo
+ * zero (`PVC = (V_total−aoUnstressed−svUnstressed)/(Ca+Csv)`) é a "mean
+ * **systemic** filling pressure" no sentido estrito de Guyton — restrita à
+ * circulação sistêmica (Ao+Sv), a mesma convenção do experimento real de
+ * bypass. É um número **diferente**, por construção, de
+ * `computeMsfpAlgebraic` (que soma os 4 compartimentos vasculares —
+ * sistêmico + pulmonar — mais próximo do conceito relacionado, mas
+ * distinto, de "mean **circulatory** filling pressure"; ver Rothe 1993, "Mean
+ * circulatory filling pressure: its meaning and measurement"). Não é uma
+ * inconsistência entre as duas funções — são duas grandezas
+ * fisiologicamente diferentes, cada uma correta para o que mede.
+ *
+ * `V_total` (volume conjunto Ao+Sv, mantido fixo ao longo de toda a
+ * curva) vem de um assentamento único do circuito fechado **com o coração
+ * batendo normalmente** (`baseParams`, sem zerar `Ees`) — representa "o
+ * momento do bypass", partindo do estado de repouso real, e é lido uma
+ * única vez (não por ponto varrido — a curva inteira agora é O(1) por
+ * ponto, sem nenhuma simulação dinâmica por ponto).
  */
 export function sweepVenousReturnCurve(
   baseParams: SimParams,
   pvcValues: mmHg[],
-  settleS = 6,
+  settleS = 20,
 ): GuytonPoint[] {
-  return pvcValues.map((pvc) => {
-    const params: SimParams = {
-      ...baseParams,
-      Ees_VE: 0,
-      Ees_VD: 0,
-      Ees_AE: 0,
-      Ees_AD: 0,
-    };
-    const vAdTarget = vAdTargetFor(pvc, baseParams);
-    const sim = createSimulation(params);
-    clampVad(sim, vAdTarget);
+  const sim = createSimulation(baseParams);
+  advanceSimulation(sim, settleS);
+  const vTotal = sim.state[IDX_V_AO] + sim.state[IDX_V_SV];
 
-    const steps = Math.round(settleS / sim.dt);
-    for (let i = 0; i < steps; i++) {
-      clampVad(sim, vAdTarget); // clamp: reimpõe PVC a cada passo
-      const report = advanceSimulation(sim, sim.dt);
-      if (!report.stable) break;
-    }
+  const svUnstressed = unstressedEffective(baseParams.svUnstressedBase, baseParams.venousTone);
+  const denom = baseParams.Ca * (baseParams.Rv + baseParams.Rp) + baseParams.Csv * baseParams.Rv;
+  const numeratorConst = vTotal - baseParams.aoUnstressed - svUnstressed;
+  const pvcCoef = baseParams.Ca + baseParams.Csv;
 
-    // Mede o fluxo médio de retorno num intervalo final, com o clamp ainda ativo.
-    const measureS = Math.max(settleS, 1);
-    const measureSteps = Math.round(measureS / sim.dt);
-    let flowSum = 0;
-    let count = 0;
-    for (let i = 0; i < measureSteps; i++) {
-      clampVad(sim, vAdTarget);
-      const q = instantaneousQuantities(sim.state, sim.t, params);
-      flowSum += q.qVenousReturn;
-      count++;
-      advanceSimulation(sim, sim.dt);
-    }
-    return { pvc, flow: count > 0 ? flowSum / count : 0 };
-  });
+  return pvcValues.map((pvc) => ({
+    pvc,
+    flow: (numeratorConst - pvcCoef * pvc) / denom,
+  }));
 }
 
 /**
@@ -183,18 +190,22 @@ export function sweepVenousReturnCurve(
  * cardíaco (DC) resultante em regime quase-estável.
  *
  * Decisão de implementação (investigação empírica ao escrever
- * `guytonConsistency.test.ts`): clampar `V_AD` diretamente (como a curva de
- * retorno faz) trava o átrio numa "reserva infinita" — ele nunca esvazia
- * pelo enchimento ventricular normal a cada batimento, porque o clamp
- * reimpõe o volume mesmo durante a sístole atrial — o que **infla o DC
- * artificialmente** (quase 2× o real). `V_sv`, sendo um reservatório
- * upstream sem contração própria, não tem esse problema. Em vez de assumir
- * que o `pvc` de entrada é a PVC (pressão do AD) resultante, a PVC
- * reportada no ponto é **medida** (`raMeanTransmural`, já calculada por
- * `computeBeatMetrics`) — assim o eixo-x de `sweepVenousReturnCurve`
- * (PVC verdadeiramente imposta) e desta curva (PVC que emerge de um `V_sv`
- * imposto) ficam na mesma unidade física comparável, mesmo vindo de
- * mecanismos de clamp diferentes.
+ * `guytonConsistency.test.ts`): clampar `V_AD` diretamente trava o átrio
+ * numa "reserva infinita" — ele nunca esvazia pelo enchimento ventricular
+ * normal a cada batimento, porque o clamp reimpõe o volume mesmo durante a
+ * sístole atrial — o que **infla o DC artificialmente** (quase 2× o real).
+ * `V_sv`, sendo um reservatório upstream sem contração própria, não tem
+ * esse problema — e é exatamente por isso que esta curva (coração
+ * batendo, precisa do enchimento/esvaziamento atrial de verdade a cada
+ * ciclo) continua clampando `V_sv`, diferente de `sweepVenousReturnCurve`
+ * (coração completamente bypassado, ver a nota lá — quando não há
+ * batimento algum, o problema de "reserva infinita" não existe, o que
+ * permite resolver aquela curva em forma fechada). A PVC reportada no
+ * ponto é **medida** (`raMeanTransmural`, já calculada por
+ * `computeBeatMetrics`), não assumida igual ao `V_sv` de entrada — assim o
+ * eixo-x desta curva é diretamente comparável ao de
+ * `sweepVenousReturnCurve` (a mesma grandeza física, pressão do átrio
+ * direito), mesmo as duas vindo de mecanismos totalmente diferentes.
  */
 export function sweepCardiacFunctionCurve(
   baseParams: SimParams,
@@ -227,8 +238,13 @@ export function sweepCardiacFunctionCurve(
 }
 
 /**
- * Reimpõe o clamp de `V_sv` — mesmo padrão que `clampVad`, usado por
- * `sweepCardiacFunctionCurve` (ver nota de decisão acima).
+ * Reimpõe o clamp de `V_sv` a cada passo, recalibrando `initialTotalVolume`
+ * junto — o clamp é uma injeção/remoção deliberada de volume (reservatório
+ * de pressão prescrita, não um circuito conservativo fechado), então a
+ * checagem de deriva de volume (MODEL.md 5.3) precisa medir só o que o RK4
+ * faz *entre* reimposições do clamp, não o volume que o próprio clamp
+ * introduziu — mesmo padrão que `injectVolume` já usa para bolus. Usado
+ * por `sweepCardiacFunctionCurve`.
  */
 function clampVsv(sim: Simulation, vSvTarget: number): void {
   sim.state[IDX_V_SV] = vSvTarget;

@@ -28,31 +28,40 @@ original deste arquivo.
   batimento) satisfaz substantivamente o requisito de "modo transitório"
   por construção — não há um estado "congelado" separado a mostrar. Ver
   `ARCHITECTURE.md` "Fase 5".
-- **Diagrama de Guyton — cruzamento em X das curvas e painel de UI.**
-  Investigado a fundo (ver MODEL.md 3.5, nota "atualizado após investigação
-  na Fase 3"): a construção clássica exige varrer a PVC (pressão do átrio
-  direito, a jusante) e obter uma curva de retorno *decrescente* cruzando
-  uma curva de função cardíaca *crescente*. Duas tentativas de implementar
-  isso neste modelo lumped esbarraram em problemas reais, não só de
-  engenharia: clampar o compartimento venoso sistêmico (a montante) faz as
-  duas curvas subirem juntas, nunca se cruzando; clampar o átrio direito
-  diretamente (a jusante, a variável fisiologicamente certa) exige, na
-  faixa de PVC normal (~0–3 mmHg), volumes atriais de ~340 mL — muito além
-  da faixa de enchimento fisiológico (~50–90 mL) para a qual a EDPVR do AD
-  foi calibrada — o que infla o débito cardíaco artificialmente. **O que
-  ficou implementado e testado:** `sweepCardiacFunctionCurve` sozinha é
-  fiel à malha fechada (clampar `V_sv` no valor real de convergência
-  reproduz o DC real e a PVC real com <1% de erro cada, ver
-  `guytonConsistency.test.ts`). **O que continua sem solução:** o
-  cruzamento em X propriamente dito e, por consequência, o painel visual
-  do diagrama completo — resolver isso direito provavelmente exige um
-  controlador que ajuste `V_sv` para manter a PVC *média por batimento* no
-  alvo (não um clamp instantâneo de volume), preservando o
-  enchimento/esvaziamento atrial normal a cada ciclo. `findGuytonCrossing`
-  existe e funciona algebricamente, mas não há hoje um par de curvas que
-  produza um cruzamento fisiologicamente significativo para alimentá-lo. A
-  MSFP em si (algébrica e por parada virtual) não é afetada por nada disso
-  — segue implementada e testada desde a Fase 2.
+- **Diagrama de Guyton — cruzamento em X das curvas.** **Corrigido na
+  raiz** (ver MODEL.md 3.5/decisão D12). Duas tentativas anteriores
+  esbarraram em problemas reais, não só de engenharia: clampar o
+  compartimento venoso sistêmico (a montante) para as duas curvas faz as
+  duas subirem juntas, nunca se cruzando; clampar o átrio direito
+  diretamente (a jusante) exige, na faixa de PVC normal (~0–3 mmHg),
+  volumes atriais de ~340 mL — muito além da faixa fisiológica (~50–90 mL)
+  para a qual a EDPVR do AD foi calibrada — inflando o débito cardíaco
+  artificialmente. Causa raiz: as duas tentativas mediam a curva de
+  retorno *dinamicamente*, com a câmara atrial de verdade participando do
+  clamp — mas o experimento clássico de Guyton desvia (bypassa) o coração
+  e os pulmões inteiramente (circuito extracorpóreo), então a complacência
+  do AD nunca deveria ter entrado na conta. Modelado assim,
+  `sweepVenousReturnCurve` deixou de ser uma simulação dinâmica e passou a
+  resolver, em forma fechada, um circuito linear de 2 nós (`V_ao`, `V_sv`)
+  — sem nenhum clamp de volume implausível, estritamente decrescente por
+  construção. `sweepCardiacFunctionCurve` continua fiel à malha fechada
+  (clampar `V_sv` no valor real de convergência reproduz o DC real e a PVC
+  real com <1% de erro cada). O cruzamento em X (`findGuytonCrossing`)
+  agora produz um ponto real dentro da faixa fisiológica de PVC, que se
+  desloca na direção certa (↑PVC, ↑fluxo) sob venoconstrição — testado em
+  `guytonConsistency.test.ts`. **Nota de escopo mantida (não é uma
+  fragilidade):** o cruzamento não reproduz ponto a ponto o DC/PVC exatos
+  da malha fechada intacta — é uma projeção simplificada em 2 curvas de um
+  sistema de dimensão maior, a mesma ressalva que a literatura clássica já
+  faz sobre essa construção (Rothe 1993 distingue a "mean systemic filling
+  pressure" desta curva — sistêmico apenas — da "mean circulatory filling
+  pressure" de `computeMsfpAlgebraic` — todos os 4 compartimentos
+  vasculares; não são a mesma grandeza). **O que continua não
+  implementado:** o painel visual de UI do diagrama completo — a
+  infraestrutura de dados já existe e está testada, fica para quando
+  houver demanda de uso real por ele. A MSFP em si (algébrica e por parada
+  virtual) não foi afetada por nada disso — segue implementada e testada
+  desde a Fase 2.
 - **Perda de sincronismo AV / fibrilação atrial como modo dedicado** —
   `MODEL.md` 1.5 descreve uma alternativa mais realista (`Ees_atrial` cai
   para um residual, sem pico sincronizado) para além de simplesmente zerar
