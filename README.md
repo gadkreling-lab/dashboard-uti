@@ -103,7 +103,17 @@ estabilidade numérica, e a correção de causa raiz do ESV (MODEL.md D14)
 — fim VERDADEIRO da sístole via cruzamento de pressão na valva de saída,
 não mais o mínimo global de volume do ciclo, que sob lesão regurgitante
 severa marcava um ponto tardio demais e inflava EF/DC de forma
-implausível.
+implausível, os rótulos de fase do loop caindo de "isovolumétrica/o"
+quando a janela deixa de ser isovolumétrica de fato sob refluxo severo
+(MODEL.md D15, medindo a excursão de volume dentro da janela, não só a
+diferença entre seus dois extremos) — inclui um teste que documenta a
+assimetria conhecida entre os dois lados (mitral relabela de forma
+confiável, aórtico não, por falta de pressão atrial esquerda no ring
+buffer, ver LIMITATIONS.md) —, e a recalibração do preset "Choque
+cardiogênico" (MODEL.md D16) — achado direto do usuário (pressões
+hipertensivas e débito supranormal num preset de "choque"), corrigido
+reduzindo a contratilidade de forma mais severa em vez de depender de
+compensação neuro-hormonal dominante.
 
 ## Estrutura do projeto
 

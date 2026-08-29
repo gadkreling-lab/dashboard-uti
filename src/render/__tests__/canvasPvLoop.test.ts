@@ -10,17 +10,18 @@ import { describe, expect, it } from "vitest";
 import {
   captureLoopSnapshot,
   computeAutoViewBox,
+  computeVePhaseLandmarks,
   findLastClosedCycle,
 } from "../canvasPvLoop.ts";
 import { RingBuffer } from "../ringBuffer.ts";
 import { instantaneousQuantities } from "../../core/circulation.ts";
-import { defaultParams } from "../../core/params.ts";
+import { defaultParams, type SimParams } from "../../core/params.ts";
 import { createSimulation, advanceSimulation, stepSimulation } from "../../core/simulation.ts";
 import { IDX_V_VD, IDX_V_VE } from "../../core/state.ts";
 
 /** Assenta uma simulação e devolve um RingBuffer com ~2 ciclos de amostras (mesmo formato que `simWorker.ts` publica). */
-function settledRing(): { ring: RingBuffer; period: number; lookback: number } {
-  const params = defaultParams();
+function settledRing(paramOverrides: Partial<SimParams> = {}): { ring: RingBuffer; period: number; lookback: number } {
+  const params = { ...defaultParams(), ...paramOverrides };
   const sim = createSimulation(params);
   const period = 60 / params.heartRate;
 
@@ -91,5 +92,50 @@ describe("computeAutoViewBox — expansão pelo loop fantasma", () => {
     const withGhost = computeAutoViewBox(ring, params, cycleRange, lookback, "VE", ghost);
 
     expect(withGhost.vMax).toBeGreaterThan(withoutGhost.vMax);
+  });
+});
+
+describe("computeVePhaseLandmarks — rótulo de fase sob refluxo severo", () => {
+  it("preset normal: contração e relaxamento seguem rotulados como isovolumétricos", () => {
+    const { ring, period, lookback } = settledRing();
+    const cycleRange = findLastClosedCycle(ring, period, lookback);
+    const landmarks = computeVePhaseLandmarks(ring, cycleRange!, lookback);
+    const texts = landmarks.map((l) => l.text);
+    expect(texts).toContain("Contração isovolumétrica");
+    expect(texts).toContain("Relaxamento isovolumétrico");
+  });
+
+  it("Insuficiência mitral aguda: contração perde o rótulo isovolumétrico (refluxo mitral durante a IVC)", () => {
+    const { ring, period, lookback } = settledRing({ mitralRRegurg: 0.1, heartRate: 100 });
+    const cycleRange = findLastClosedCycle(ring, period, lookback);
+    const landmarks = computeVePhaseLandmarks(ring, cycleRange!, lookback);
+    const texts = landmarks.map((l) => l.text);
+    expect(texts).toContain("Contração (refluxo mitral)");
+    expect(texts).not.toContain("Contração isovolumétrica");
+    // Ejeção e enchimento não são afetados por refluxo mitral na IVC.
+    expect(texts).toContain("Ejeção");
+    expect(texts).toContain("Enchimento");
+  });
+
+  it("insuficiência aórtica — assimetria conhecida: relaxamento segue rotulado isovolumétrico mesmo sob refluxo muito severo", () => {
+    // Achado empírico (ver comentário extenso em `computeVePhaseLandmarks`):
+    // diferente da mitral, `mitralOpenIdx` é detectado por um limiar de
+    // VOLUME (+1 mL a partir de `aoCloseIdx`), e sob IAo o volume sobe de
+    // forma suave e contínua desde o fechamento aórtico (sem platô — a
+    // trajetória foi inspecionada ponto a ponto), então a janela sempre se
+    // fecha assim que acumula ~1 mL, o que por construção mantém a
+    // excursão medida bem abaixo do limiar de 2 mL, mesmo num grau de
+    // refluxo bem mais severo que o do preset de UI (aorticRRegurg=0.1,
+    // mesmo valor "severo" usado em `valveLesions.test.ts`; o preset de UI
+    // "Insuficiência aórtica aguda" usa 0.15). Este teste documenta esse
+    // comportamento atual — não é uma regressão, é uma limitação conhecida
+    // (ver LIMITATIONS.md) que exigiria publicar a pressão atrial esquerda
+    // no ring buffer para ser corrigida com um cruzamento de pressão como
+    // o do lado da IVC.
+    const { ring, period, lookback } = settledRing({ aorticRRegurg: 0.1, heartRate: 105 });
+    const cycleRange = findLastClosedCycle(ring, period, lookback);
+    const landmarks = computeVePhaseLandmarks(ring, cycleRange!, lookback);
+    const texts = landmarks.map((l) => l.text);
+    expect(texts).toContain("Relaxamento isovolumétrico");
   });
 });

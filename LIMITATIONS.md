@@ -75,6 +75,22 @@ original deste arquivo.
   agudo que a Fase 3 precisa reproduzir (Glantz & Parmley 1978) já emerge
   da mola linear — fica como refinamento futuro se a validação qualitativa
   não for suficiente.
+- **Rótulo "Relaxamento isovolumétrico" no painel do loop não cai sob
+  insuficiência aórtica, apesar de o mecanismo existir no código (D15,
+  `MODEL.md` 8).** O ring buffer publicado pelo worker (`protocol.ts`) não
+  inclui a pressão atrial esquerda, então `canvasPvLoop.ts` não consegue
+  detectar a abertura mitral por cruzamento de pressão (como faz para a
+  abertura aórtica, via `pVe>=pAo`) — usa em vez disso um limiar de VOLUME
+  (`+1 mL` desde o fechamento aórtico). Sob refluxo aórtico o volume sobe
+  de forma suave e contínua a partir desse ponto (sem platô detectável),
+  então essa janela sempre se fecha assim que acumula ~1 mL, o que por
+  construção nunca cruza o limiar de relabeling (2 mL) — verificado até
+  `aorticRRegurg=0,1` (grau "severo" usado em `valveLesions.test.ts`). O
+  lado mitral (contração isovolumétrica sob insuficiência mitral) não tem
+  essa limitação e relabela corretamente. Corrigir isso exigiria publicar
+  a pressão atrial esquerda no protocolo do worker/ring buffer — não feito
+  nesta rodada por ser uma mudança de protocolo (não só de renderização)
+  para uma questão de rótulo textual, não de física do modelo.
 
 ## Simplificações deliberadas do formalismo (relevantes em qualquer fase)
 

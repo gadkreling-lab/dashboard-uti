@@ -76,11 +76,32 @@ export const presets: Preset[] = [
   {
     id: "cardiogenic-shock",
     label: "Choque cardiogênico",
-    note: "↓↓Ees_VE (falência de bomba severa) com ↑Rp e ↑venousTone compensatórios (vasoconstrição reflexa) e taquicardia.",
+    note: "↓↓↓Ees_VE (falência de bomba severa) com ↑Rp e ↑venousTone compensatórios modestos (vasoconstrição reflexa) e taquicardia.",
+    // Overrides originais (Ees_VE 1.0 / Rp 1.4 / venousTone 0.6) foram
+    // relatados pelo usuário como produzindo PAS/PAD/PAM=182/72/123 — faixa
+    // HIPERTENSIVA para um preset de "choque". Investigação por isolamento
+    // de parâmetro (mesma metodologia do choque séptico, D13) mostrou que
+    // `venousTone` domina o efeito: ele desloca volume não-estressado→
+    // estressado (`circulation.ts#unstressedEffective`) SEM mudar o volume
+    // total, então em 0.6 (60% do `svUnstressedBase`=2700 default) ele
+    // injeta ~1600 mL de pré-carga extra — SV/EDV disparam via
+    // Frank-Starling a ponto de compensar (e superar) a queda de Ees_VE,
+    // resultando em DC supranormal (7,1 L/min) e pressões hipertensas, não
+    // em "choque" (débito baixo). `Rp` isolado também eleva PAD/PAM mais do
+    // que reduz o DC nesse regime. Sweep sistemático (venousTone 0→0.6,
+    // depois Ees_VE 1.0→0.3 com Rp/venousTone fixos mais modestos) mostrou
+    // que reduzir a contratilidade de forma mais severa — mantendo a
+    // compensação neuro-hormonal discreta em vez de dominante — é o que
+    // reproduz o quadro clínico esperado: PAS/PAD/PAM=81/64/72 (hipotenso),
+    // EDV=265/ESV=232/SV=33 mL (VE dilatado e congesto), EF=12% (falência
+    // sistólica severa), DC=3,46 L/min (baixo débito, consistente com
+    // choque) — verificado estável em assentamento de 200 batimentos (vs.
+    // 30 padrão) para descartar colapso lento não visível a curto prazo.
+    // Ver `presets.test.ts` para a regressão de plausibilidade.
     paramOverrides: {
-      Ees_VE: 1.0,
-      Rp: 1.4,
-      venousTone: 0.6,
+      Ees_VE: 0.4,
+      Rp: 1.15,
+      venousTone: 0.15,
       heartRate: 105,
     },
   },

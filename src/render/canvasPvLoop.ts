@@ -266,7 +266,7 @@ export function captureLoopSnapshot(
   return { v: Float32Array.from(vArr), p: Float32Array.from(pArr) };
 }
 
-interface PhaseLandmark {
+export interface PhaseLandmark {
   v: number;
   p: number;
   text: string;
@@ -284,7 +284,7 @@ interface PhaseLandmark {
  * precisaria de `P_pa`, que não é publicado por amostra (só métricas
  * agregadas por ciclo, ver `protocol.ts`).
  */
-function computeVePhaseLandmarks(
+export function computeVePhaseLandmarks(
   ring: RingBuffer,
   cycleRange: { tStart: number; tEnd: number },
   lookbackSamples: number,
@@ -319,6 +319,28 @@ function computeVePhaseLandmarks(
     const idx = (fromIdx + Math.floor(offset / 2)) % n;
     return { v: vs[idx], p: pVes[idx] };
   }
+  /**
+   * Maior variação de volume dentro da janela — não a diferença entre os
+   * dois extremos (`vs[toIdx]-vs[fromIdx]`), que pode ficar pequena por
+   * coincidência mesmo quando o volume percorreu uma excursão grande no
+   * meio do caminho (achado com "Insuficiência mitral aguda": o volume
+   * cai de ~64 até ~13 mL e volta a subir até ~65 mL dentro da mesma
+   * janela nominal de "relaxamento isovolumétrico" — os dois extremos
+   * ficam parecidos, mas o percurso no meio é de ~52 mL, claramente não
+   * isovolumétrico).
+   */
+  function windowExcursion(fromIdx: number, toIdx: number): number {
+    let offset = toIdx - fromIdx;
+    if (offset <= 0) offset += n;
+    let mn = Infinity;
+    let mx = -Infinity;
+    for (let k = 0; k <= offset; k++) {
+      const idx = (fromIdx + k) % n;
+      if (vs[idx] < mn) mn = vs[idx];
+      if (vs[idx] > mx) mx = vs[idx];
+    }
+    return mx - mn;
+  }
 
   const edIdx = argmax(vs);
   const aoOpenIdx = firstAfter(edIdx, (i) => pVes[i] >= pAos[i]);
@@ -329,10 +351,43 @@ function computeVePhaseLandmarks(
   const mitralOpenIdx = firstAfter(aoCloseIdx, (i) => vs[i] > esv + 1);
   if (mitralOpenIdx === -1) return [];
 
+  // Um refluxo valvar severo o bastante pode abolir a fase isovolumétrica
+  // correspondente (insuficiência mitral → sem contração isovolumétrica;
+  // insuficiência aórtica → sem relaxamento isovolumétrico, MODEL.md 2.1/
+  // `valveLesions.test.ts`) — nesse caso, rotular o trecho de "isovolumétrica/o"
+  // é enganoso: o volume não fica constante ali, o próprio refluxo o
+  // movimenta continuamente. Rótulo cai para só "Contração"/"Relaxamento"
+  // quando a excursão de volume na janela passa de um limiar bem acima do
+  // ruído numérico residual de uma valva competente (~1 mL de referência,
+  // o mesmo usado em `valveLesions.test.ts`/`metrics.ts`).
+  //
+  // **Assimetria conhecida (documentada, não é regressão):** na prática, o
+  // ramo "Relaxamento (refluxo aórtico)" abaixo raramente ou nunca dispara
+  // com a heurística atual de `mitralOpenIdx`, mesmo sob IAo muito severa.
+  // Isso porque `mitralOpenIdx` é definido por um limiar de VOLUME
+  // (`vs[i] > esv + 1`) — sob refluxo aórtico o volume sobe de forma
+  // suave e contínua a partir de `aoCloseIdx` (sem platô, verificado por
+  // inspeção direta da trajetória), então a janela sempre se fecha assim
+  // que acumula ~1 mL de subida, o que por construção deixa a excursão
+  // medida dentro dela sempre perto de ~1 mL, não importa quão severo seja
+  // o refluxo — o limiar de detecção da abertura mitral é, ele mesmo,
+  // contaminado pelo refluxo que estamos tentando detectar. Já o lado da
+  // IVC (`aoOpenIdx`) usa cruzamento de PRESSÃO (`pVe>=pAo`), que não sofre
+  // desse auto-limite — por isso a insuficiência mitral relabela de forma
+  // confiável e a aórtica, não. Corrigir isso propriamente exigiria
+  // publicar a pressão atrial esquerda no ring buffer (não disponível hoje,
+  // ver comentário no topo da função) para detectar a abertura mitral por
+  // cruzamento de pressão também — fora do escopo desta correção. Mantido
+  // o ramo condicional mesmo assim (não é código morto: dispara em casos
+  // combinados/futuros onde a janela realmente abre com folga).
+  const ISOVOLUMIC_EXCURSION_THRESHOLD_ML = 2;
+  const ivcIsovolumic = windowExcursion(edIdx, aoOpenIdx) <= ISOVOLUMIC_EXCURSION_THRESHOLD_ML;
+  const ivrIsovolumic = windowExcursion(aoCloseIdx, mitralOpenIdx) <= ISOVOLUMIC_EXCURSION_THRESHOLD_ML;
+
   return [
-    { ...midpoint(edIdx, aoOpenIdx), text: "Contração isovolumétrica" },
+    { ...midpoint(edIdx, aoOpenIdx), text: ivcIsovolumic ? "Contração isovolumétrica" : "Contração (refluxo mitral)" },
     { ...midpoint(aoOpenIdx, aoCloseIdx), text: "Ejeção" },
-    { ...midpoint(aoCloseIdx, mitralOpenIdx), text: "Relaxamento isovolumétrico" },
+    { ...midpoint(aoCloseIdx, mitralOpenIdx), text: ivrIsovolumic ? "Relaxamento isovolumétrico" : "Relaxamento (refluxo aórtico)" },
     { ...midpoint(mitralOpenIdx, edIdx), text: "Enchimento" },
   ];
 }

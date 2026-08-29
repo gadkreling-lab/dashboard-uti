@@ -1470,7 +1470,7 @@ ajuste atual, não corrigido às cegas (ver `LIMITATIONS.md`).
 
 ---
 
-## 8. Resumo das decisões de modelagem com trade-off explícito (D1–D14)
+## 8. Resumo das decisões de modelagem com trade-off explícito (D1–D16)
 
 - **D1 — fator de conversão para dyn·s·cm⁻⁵ (revisado após feedback):** minha
   correção original estava incompleta — não é "1333, não 80", são **os dois, para
@@ -1703,6 +1703,67 @@ ajuste atual, não corrigido às cegas (ver `LIMITATIONS.md`).
     inclui o volume regurgitante, ressalva já documentada em
     `LIMITATIONS.md`), Ea passa a ser um número real em vez de quase-zero,
     e a reta de Ea volta a ficar visível no painel.
+- **D15 — Rótulo de fase cai de "isovolumétrica/o" quando a janela não é
+  mais isovolumétrica de fato (`render/canvasPvLoop.ts#computeVePhaseLandmarks`):**
+  achado direto do usuário testando "Insuficiência mitral aguda" com
+  screenshot — o loop perdia tanto a contração QUANTO o relaxamento
+  isovolumétricos, mas os dois trechos continuavam rotulados como tal.
+  Investigação: checar só os dois ENDPOINTS do volume da janela (diferença
+  `|vs[toIdx]-vs[fromIdx]|`) é enganoso — sob IM severa o volume cai de
+  ~64 para ~13 mL e volta a subir até ~65 mL dentro da mesma janela
+  nominal de "relaxamento isovolumétrico"; os extremos ficam parecidos
+  (diferença ≈1 mL) mas o percurso no meio é de ~52 mL. Corrigido medindo
+  a EXCURSÃO (`max-min` de todas as amostras na janela, não só as pontas)
+  — `windowExcursion()` — e trocando o rótulo para "Contração (refluxo
+  mitral)"/"Relaxamento (refluxo aórtico)" quando a excursão passa de
+  2 mL (bem acima do resíduo numérico de uma valva competente, ~1 mL de
+  referência usado em `valveLesions.test.ts`/`metrics.ts`).
+  - **Assimetria conhecida entre os dois lados, documentada e não
+    corrigida:** o lado da contração (`aoOpenIdx`, cruzamento de pressão
+    `pVe>=pAo`) relabela de forma confiável sob insuficiência mitral. O
+    lado do relaxamento não tem esse privilégio — `mitralOpenIdx` (fim da
+    janela de IVR) é detectado por um limiar de VOLUME (`vs[i]>esv+1`),
+    porque o ring buffer não publica a pressão atrial esquerda (só
+    `pAo`/`pVd`, ver comentário no topo da função) para fazer o mesmo
+    cruzamento de pressão do outro lado. Sob insuficiência aórtica o
+    volume sobe de forma suave e contínua a partir do fechamento aórtico
+    (verificado por inspeção direta da trajetória amostra-a-amostra —
+    sem platô), então a janela sempre se fecha assim que acumula ~1 mL de
+    subida — por construção, a excursão medida nunca passa muito de ~1 mL,
+    mesmo em graus de refluxo bem mais severos que o do preset de UI
+    (testado até `aorticRRegurg=0,1`, o mesmo valor "severo" usado em
+    `valveLesions.test.ts`). Ou seja: hoje o rótulo "Relaxamento (refluxo
+    aórtico)" na prática nunca dispara sozinho por insuficiência aórtica —
+    corrigir isso propriamente exigiria publicar a pressão atrial esquerda
+    no protocolo do worker/ring buffer para detectar a abertura mitral por
+    cruzamento de pressão, fora do escopo desta correção (ver
+    `LIMITATIONS.md`). O ramo condicional foi mantido mesmo assim (não é
+    código morto — evita reintroduzir o mesmo bug se a heurística de
+    `mitralOpenIdx` mudar no futuro). Regressão em
+    `render/__tests__/canvasPvLoop.test.ts`.
+- **D16 — Recalibração do preset "Choque cardiogênico"
+  (`core/presets.ts`):** achado direto do usuário — o preset produzia
+  PAS/PAD/PAM=182/72/123 mmHg (faixa HIPERTENSIVA) e DC=7,1 L/min
+  (supranormal), fisiologicamente incoerente com "choque" (débito baixo).
+  Investigação por isolamento de parâmetro (mesma metodologia de D13):
+  `venousTone=0,6` isolado já produzia PAS/PAD/PAM=252/165/211 e SV=156 mL
+  — o tônus venoso desloca volume não-estressado→estressado sem mudar o
+  volume total (`circulation.ts#unstressedEffective`), e em 0,6 (60% de
+  `svUnstressedBase`=2700 default) injeta ~1600 mL de pré-carga extra; via
+  Frank-Starling isso mais que compensa a queda de `Ees_VE`, produzindo
+  débito supranormal em vez de baixo. `Rp` isolado também elevava
+  PAD/PAM mais do que reduzia o DC nesse regime. Sweep sistemático
+  (`venousTone` 0→0,6, depois `Ees_VE` 1,0→0,3 com `Rp`/`venousTone` bem
+  mais modestos) mostrou que reduzir a contratilidade de forma mais
+  severa — mantendo a compensação neuro-hormonal discreta em vez de
+  dominante — reproduz o quadro clínico esperado.
+  - **Correção:** `Ees_VE` 1,0→0,4, `Rp` 1,4→1,15, `venousTone` 0,6→0,15
+    (heartRate mantido em 105). Converge para PAS/PAD/PAM=81/64/72 mmHg
+    (hipotenso), EDV=265/ESV=232/SV=33 mL (VE dilatado e congesto), EF=12%
+    (falência sistólica severa), DC=3,46 L/min (baixo débito) — verificado
+    estável em assentamento de 200 batimentos (vs. 30 padrão) para
+    descartar colapso lento não visível a curto prazo. Continua passando
+    `presets.test.ts` (estabilidade + plausibilidade fisiológica, SV>15).
 
 ---
 
